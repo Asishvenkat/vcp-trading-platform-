@@ -19,3 +19,9 @@
 - Built the SPA and verified the single-command demo on 127.0.0.1:3000. Reviewed the dashboard, stock analysis, scanner and narrow mobile captures in docs.
 - The first integrated run passed all six browser tests across two suites. The desk suite covered order entry, duplicate rejection, exit, journal, reconciliation, sign-in, risk settings, replay, halt, backtesting, holdout, strategy comparison and mobile routing. The market suite covered analysis overlays and CSV data flows.
 - Cross-review found two execution edge cases. Added regressions for earlier intrabar highs and for fees reducing post-fill equity. Reviewed background failure isolation, secret handling and broker boundaries.
+
+## Final verification and source handoff
+- Final backend run passed 126 tests with 93% statement coverage. Order previews matched submission without changing the ledger.
+- The client build passed. All 10 component tests passed on rerun after the busy host caused timeouts. The six earlier browser journeys passed in separate runs. The combined rerun was interrupted.
+- Verified an ARQ maintenance job, SQLite backup integrity and PostgreSQL restore. Docker image verification remains incomplete.
+- Added the repeatable screenshot capture script. Credentials, temporary databases, dependencies and generated build directories remain excluded from Git.
