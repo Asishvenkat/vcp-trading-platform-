@@ -235,6 +235,7 @@ def _buy_checks(
     symbol: str,
     time: str,
     price: float,
+    quote: float,
     spread: float,
     setup: dict,
     risk: RiskConfig,
@@ -258,27 +259,42 @@ def _buy_checks(
     plan = levels(price, setup, risk)
     equity = _equity(account)
     stop_execution = _execution_price(plan["stop"], spread, "SELL", risk)
-    fee_rate = (risk.brokerage_bps + risk.expenses_bps) / 10_000
-    unit_cost = price * (1 + fee_rate)
-    # Include both legs' estimated costs when sizing. Downside gaps can exceed this estimate.
-    unit_loss = unit_cost - stop_execution * (1 - fee_rate)
-    checks = [
-        ("Insufficient cash", account.cash, unit_cost),
-        ("Capital per trade exceeded", equity * risk.max_trade_pct / 100, price),
-        (
-            "Portfolio exposure exceeded",
-            equity * risk.max_exposure_pct / 100 - _value(account),
-            price,
-        ),
-        ("Risk budget exceeded", equity * risk.risk_pct / 100, unit_loss),
-    ]
-    sized = requested
-    for reason, budget, unit in checks:
-        cap = math.floor((budget + 1e-8) / unit)
-        if cap <= 0 or (requested is not None and requested > cap):
-            raise ValueError(reason)
-        sized = min(sized, cap) if sized is not None else cap
-    return sized, plan
+    exposure = _value(account)
+    mark = round(quote, 2)
+
+    def violation(qty: int) -> str | None:
+        # Mirror settlement, including whole-order fee rounding. Use the
+        # post-fill equity denominator for the marked portfolio exposure.
+        debit = round(qty * price + _cost(price, qty, risk), 2)
+        if debit > account.cash:
+            return "Insufficient cash"
+        if debit > equity * risk.max_trade_pct / 100 + 1e-8:
+            return "Capital per trade exceeded"
+        value_after = round(exposure + qty * mark, 2)
+        equity_after = round(account.cash - debit + value_after, 2)
+        if value_after > equity_after * risk.max_exposure_pct / 100 + 1e-8:
+            return "Portfolio exposure exceeded"
+        # A gap through the stop can still lose more than this estimate.
+        stop_net = round(qty * stop_execution - _cost(stop_execution, qty, risk), 2)
+        if round(debit - stop_net, 2) > equity * risk.risk_pct / 100 + 1e-8:
+            return "Risk budget exceeded"
+        return None
+
+    if issue := violation(requested or 1):
+        raise ValueError(issue)
+    if requested is not None:
+        return requested, plan
+    # All constraints tighten monotonically with quantity. Binary search
+    # finds the largest affordable whole-share size using the same checks.
+    lower = 1
+    upper = round(account.cash * 100) // round(price * 100)
+    while lower < upper:
+        qty = (lower + upper + 1) // 2
+        if violation(qty):
+            upper = qty - 1
+        else:
+            lower = qty
+    return lower, plan
 
 
 def _as_clock(time: str) -> str:
@@ -417,7 +433,7 @@ def order(
     try:
         if side == "BUY":
             qty, plan = _buy_checks(
-                account, symbol, time, execution, spread, setup, risk, qty
+                account, symbol, time, execution, quote, spread, setup, risk, qty
             )
         else:
             if not position or (qty or 0) > position["qty"]:

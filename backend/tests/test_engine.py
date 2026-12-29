@@ -317,3 +317,56 @@ def test_explicit_reporting_includes_drawdown_monthly_returns_sharpe_and_outcome
     assert m["avg_profit"] == 30 and m["avg_loss"] == -7.5
     assert m["risk_reward"] == 4 and m["profit_factor"] == 4
     assert m["win_rate_pct"] == 50 and m["expectancy"] == 11.25
+
+
+def test_fee_adjusted_exposure_checked_for_manual_and_automatic_entries():
+    risk = RiskConfig(
+        capital=10_000,
+        max_trade_pct=100,
+        max_exposure_pct=50,
+        risk_pct=100,
+        slippage_bps=0,
+        brokerage_bps=100,
+        expenses_bps=100,
+    )
+    account = new_account(risk)
+    assert "exposure" in buy(account, risk, qty=50)["reason"]
+    assert buy(account, risk, qty=None)["filled"] == 49
+    snap = summary(account, risk)
+    assert snap["exposure"] <= snap["equity"] * 0.5
+    assert "exposure" in buy(account, risk, symbol="HAL", qty=1)["reason"]
+    assert reconcile(account)["ok"]
+
+
+def test_capital_limit_includes_actual_fee_and_spread():
+    risk = RiskConfig(
+        capital=10_000,
+        max_trade_pct=50,
+        max_exposure_pct=100,
+        risk_pct=100,
+        slippage_bps=0,
+        brokerage_bps=100,
+        expenses_bps=100,
+    )
+    account = new_account(risk)
+    assert "Capital per trade" in buy(account, risk, qty=50)["reason"]
+    assert buy(account, risk, qty=None, candle=bar(spread=0.5))["filled"] == 48
+    assert account.cash >= 5000
+    assert reconcile(account)["ok"]
+
+
+def test_paise_rounding_and_multiple_holdings_cannot_push_exposure_over_limit():
+    risk = RiskConfig(
+        capital=1_000.01,
+        max_trade_pct=100,
+        max_exposure_pct=50,
+        risk_pct=100,
+        slippage_bps=0,
+        brokerage_bps=0.35,
+        expenses_bps=0,
+    )
+    account = new_account(risk)
+    assert buy(account, risk, qty=3)["fees"] == 0.01
+    # Another 2 shares would bring equity to ₹999.99 and exposure to ₹500.
+    assert buy(account, risk, qty=None, symbol="HAL")["filled"] == 1
+    assert reconcile(account)["ok"]
