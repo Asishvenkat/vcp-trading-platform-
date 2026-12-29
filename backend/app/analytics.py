@@ -81,6 +81,11 @@ def _performance(initial: float, marks: list[tuple[str, float]]) -> dict:
         "cagr_pct": cagr,
         "max_drawdown_pct": round(max_dd, 4),
         "sharpe": sharpe,
+        "sortino": _ratio(
+            fmean(returns) * sqrt(252), sqrt(fmean(min(r, 0) ** 2 for r in returns))
+        )
+        if returns
+        else None,
         "monthly_returns": [
             {"month": month, "return_pct": round(r * 100, 4)}
             for month, r in period_returns(months)

@@ -16,3 +16,5 @@ Base feature/telegram-signals at 0eaa9f9. Preserve the single-operator trust bou
 Phase 2 · Connect FYERS history to validated catalog and persist research snapshots. 14 passed, 1 warning in 5.38s
 
 Phase 3 · Extend shared paper costs and exposure guards with durable FYERS simulation tickets. 57 passed, 1 warning in 12.07s
+
+Phase 4 · Run and archive next-bar catalog studies and bounded historical replay. 15 passed, 1 warning in 4.24s
