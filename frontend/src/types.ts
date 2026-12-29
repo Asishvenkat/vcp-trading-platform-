@@ -1,4 +1,4 @@
-import type {Ledger} from './ledger'
+import type { Ledger } from './ledger'
 export interface Bar {
   time: string
   open: number
@@ -15,7 +15,13 @@ export interface Stock {
   sector: string
   price: number
   change: number
-  status: 'Rejected'|'Developing VCP'|'Valid VCP'|'Near breakout'|'Breakout detected'|'Invalidated pattern'
+  status:
+    | 'Rejected'
+    | 'Developing VCP'
+    | 'Valid VCP'
+    | 'Near breakout'
+    | 'Breakout detected'
+    | 'Invalidated pattern'
   score: number
   rs: number
   pivot: number
@@ -23,7 +29,7 @@ export interface Stock {
   atr: number
   swing_low: number
   traded_value: number
-  contractions: {start:string, end:string, depth:number}[]
+  contractions: { start: string; end: string; depth: number }[]
   reasons: string[]
   ma50: number
   ma150: number
@@ -41,17 +47,17 @@ export interface Analysis {
   intraday: Bar[]
 }
 export interface Signal {
-  id:string
-  pivot:number
-  entry:number
-  mode:string
-  expires:string
-  symbol:string
-  time:string
-  price:number
-  rvol:number
-  status:string
-  reason:string
+  id: string
+  pivot: number
+  entry: number
+  mode: string
+  expires: string
+  symbol: string
+  time: string
+  price: number
+  rvol: number
+  status: string
+  reason: string
 }
 export interface Snapshot extends Ledger {
   user: string
@@ -66,5 +72,5 @@ export interface Snapshot extends Ledger {
   auto: boolean
   halted: boolean
   last_scan: string
-  config: Record<string,Record<string,number|string|boolean>>
+  config: Record<string, Record<string, number | string | boolean>>
 }

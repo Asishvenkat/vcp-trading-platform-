@@ -152,3 +152,18 @@ def test_scheduled_holiday_and_once(client, settings):
         sum(log["message"] == "Session monitoring started" for log in state.logs) == 1
     )
     assert engine.reconcile(state.account)["ok"]
+
+
+def test_ticket_preview_is_a_detached_copy(client):
+    ticket = {"symbol": "INFY", "side": "BUY", "client_id": "preview0001"}
+    prior = read(client)
+    estimate = client.post("/api/orders/preview", json=ticket).json()
+    assert (
+        estimate["position"]["stop"]
+        < estimate["order"]["price"]
+        < estimate["position"]["target"]
+    )
+    assert read(client) == prior
+    actual = client.post("/api/orders", json=ticket).json()
+    assert actual == estimate["order"]
+    assert read(client)["summary"]["cash"] == estimate["cash"]

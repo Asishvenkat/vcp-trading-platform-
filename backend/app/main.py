@@ -237,22 +237,36 @@ def create_app(settings: Settings | None = None):
                 )
         return {"auto": w.account.auto, "halted": w.account.halted}
 
+    def fill(w: Workspace, data: Ticket):
+        return brokers.PaperTradingBroker().place_order(
+            w.account,
+            data.symbol,
+            data.side,
+            data.qty,
+            w.current(data.symbol),
+            w.setups[data.symbol],
+            w.config.risk,
+            limit=data.limit,
+            client_id=data.client_id,
+        )
+
+    @router.post("/orders/preview")
+    def preview(data: Ticket):
+        """Apply identical checks to a detached ledger. No persisted side effects."""
+        check_symbol(data.symbol)
+        w = Workspace.model_validate(store.read().body)
+        result = fill(w, data)
+        held = next(
+            (p for p in w.account.positions if p["symbol"] == data.symbol), None
+        )
+        return {"order": result, "position": held, "cash": w.account.cash}
+
     @router.post("/orders")
     def order(data: Ticket):
         check_symbol(data.symbol)
         with jobs.change(store, settings) as w:
             before = len(w.account.events)
-            result = brokers.PaperTradingBroker().place_order(
-                w.account,
-                data.symbol,
-                data.side,
-                data.qty,
-                w.current(data.symbol),
-                w.setups[data.symbol],
-                w.config.risk,
-                limit=data.limit,
-                client_id=data.client_id,
-            )
+            result = fill(w, data)
             w.collect(before)
             return result
 
