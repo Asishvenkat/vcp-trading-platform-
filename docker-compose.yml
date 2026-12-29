@@ -1,0 +1,82 @@
+# A single paper desk belongs to one web process and one maintenance worker.
+x-application: &application
+  image: ${COMPOSE_PROJECT_NAME:-pivotflow}-desk:local
+  environment:
+    DATABASE_URL: postgresql+psycopg://pivot:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/pivot
+    REDIS_URL: redis://redis:6379/0
+    ENABLE_SCHEDULER: ${ENABLE_SCHEDULER:-true}
+    SECURE_COOKIE: ${SECURE_COOKIE:-false}
+    OPERATOR_NAME: ${OPERATOR_NAME:-Trader}
+    PASSWORD_HASH: ${PASSWORD_HASH:-}
+    FYERS_CLIENT_ID: ${FYERS_CLIENT_ID:-}
+    FYERS_REDIRECT_URI: ${FYERS_REDIRECT_URI:-}
+    FYERS_SECRET: ${FYERS_SECRET:-}
+    FYERS_ACCESS_TOKEN: ${FYERS_ACCESS_TOKEN:-}
+    TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+    TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  app:
+    <<: *application
+    build:
+      context: .
+      args:
+        WITH_FYERS_SOCKET: ${WITH_FYERS_SOCKET:-false}
+    ports:
+      - "127.0.0.1:${PIVOT_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:3000/api/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+
+  worker:
+    <<: *application
+    pull_policy: never
+    command: ["arq", "app.jobs.WorkerSettings"]
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "arq", "--check", "app.jobs.WorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pivot
+      POSTGRES_USER: pivot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pivot -d pivot"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  data:

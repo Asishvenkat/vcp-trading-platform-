@@ -1,0 +1,26 @@
+# Keep credentials, local data, development dependencies and build output
+# outside the Docker context. Only include inputs used by the image.
+*
+!backend/
+backend/*
+!backend/alembic.ini
+!backend/requirements*.txt
+!backend/app/
+!backend/migrations/
+!frontend/
+frontend/*
+!frontend/package*.json
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/index.html
+!frontend/public/
+!frontend/src/
+**/.env*
+**/*.pem
+**/*.key
+**/*.sqlite*
+**/*.db
+**/node_modules
+**/__pycache__
+**/.venv
+**/dist
