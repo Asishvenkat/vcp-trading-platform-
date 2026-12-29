@@ -1,12 +1,15 @@
 """IST wall-clock maintenance, independent of user-controlled simulated time."""
 
 import asyncio
+import json
 import logging
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
+from http.client import HTTPException
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-import httpx
 from arq.connections import RedisSettings
+from redis.exceptions import RedisError
 
 from .calendar_nse import IST, is_open, sessions
 from .config import Settings
@@ -15,6 +18,11 @@ from .desk import Workspace, bars_count
 from .market import demo
 
 logger = logging.getLogger("pivotflow")
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def deliver(settings, notifications):
@@ -26,18 +34,25 @@ def deliver(settings, notifications):
         + settings.telegram_token.get_secret_value()
         + "/sendMessage"
     )
+    # Telegram puts the credential in the path. Avoid clients that emit
+    # request URLs at INFO, and never forward this request to a redirect.
+    opener = build_opener(_NoRedirect())
     try:
-        with httpx.Client(timeout=5) as client:
-            for n in notifications:
-                response = client.post(
-                    endpoint,
-                    json={
-                        "chat_id": settings.telegram_chat_id,
-                        "text": "[Paper simulation] " + n["message"],
-                    },
-                )
-                response.raise_for_status()
-    except httpx.HTTPError:
+        for n in notifications:
+            payload = json.dumps(
+                {
+                    "chat_id": settings.telegram_chat_id,
+                    "text": "[Paper simulation] " + n["message"],
+                }
+            ).encode()
+            req = Request(
+                endpoint, data=payload, headers={"Content-Type": "application/json"}
+            )
+            with opener.open(req, timeout=5) as response:
+                body = json.load(response)
+                if not isinstance(body, dict) or not body.get("ok"):
+                    raise ValueError("Delivery failed")
+    except (OSError, HTTPException, ValueError):
         logger.warning("Telegram unavailable. Alerts remain available in the desk.")
 
 
@@ -76,6 +91,7 @@ def scheduled(store, settings, now: datetime):
     now = now.astimezone(IST)
     if not sessions(now.date()):
         return
+    check_broker = False
     with change(store, settings) as ws:
         for job in due(now, ws):
             message = ""
@@ -87,17 +103,7 @@ def scheduled(store, settings, now: datetime):
                     if reconcile(ws.account)["ok"]
                     else "Ledger mismatch detected"
                 )
-                if settings.fyers_client_id:
-                    from .brokers import FyersBroker
-
-                    try:
-                        connected = FyersBroker(settings).health()["connected"]
-                    except Exception:  # noqa: BLE001 - keep background loop alive and log only generic diagnostics
-                        connected = False
-                    if not connected:
-                        ws.log(
-                            "disconnect", "FYERS data session unavailable", notify=True
-                        )
+                check_broker = bool(settings.fyers_client_id)
             elif job in ("prepare", "watchlist"):
                 picks = ws.rescan()
                 ws.watchlist = list(dict.fromkeys(ws.watchlist + picks))
@@ -129,6 +135,18 @@ def scheduled(store, settings, now: datetime):
                 ws.log("schedule", message)
             ws.completed[job] = now.isoformat(timespec="minutes")
 
+    # Never hold the desk write lock across a remote call or its retries.
+    if check_broker:
+        from .brokers import FyersBroker
+
+        try:
+            connected = FyersBroker(settings).health()["connected"]
+        except Exception:  # noqa: BLE001 - isolate provider errors without logging credentials
+            connected = False
+        if not connected:
+            with change(store, settings) as ws:
+                ws.log("disconnect", "FYERS data session unavailable", notify=True)
+
 
 def advance(store, settings):
     with change(store, settings) as ws:
@@ -136,44 +154,71 @@ def advance(store, settings):
             ws.advance(ws.speed)
 
 
-def error(store, settings):
+def error(store, settings, *, pause=True):
     with change(store, settings) as ws:
-        ws.playing = False
+        if pause:
+            ws.playing = False
         ws.log(
             "error",
-            "Background task failed. Replay paused, check service health.",
+            "Replay paused after a failure. Check service health."
+            if pause
+            else "Scheduled maintenance failed. Check service health.",
             notify=True,
         )
 
 
-async def loop(state):
+async def dispatch(state, now: datetime):
+    """Queue one minute of IST work, with idempotent local fallback."""
+    if state.queue is not None:
+        minute = now.isoformat(timespec="minutes")
+        queue = state.queue
+        try:
+            async with asyncio.timeout(5):
+                await queue.enqueue_job("maintenance", minute, _job_id="ist:" + minute)
+            return
+        except (RedisError, OSError):
+            logger.warning("Redis unavailable. Using local scheduling.")
+            state.queue = None
+            with suppress(RedisError, OSError):
+                async with asyncio.timeout(2):
+                    await queue.aclose()
+    await asyncio.to_thread(scheduled, state.store, state.settings, now)
+
+
+async def _clock(state, *, maintenance_only: bool):
     last = ""
     while True:
         try:
-            now = datetime.now(IST)
-            if state.settings.enable_scheduler and last != now.isoformat(
-                timespec="minutes"
-            ):
-                last = now.isoformat(timespec="minutes")
-                if state.queue is not None:
-                    await state.queue.enqueue_job(
-                        "maintenance", last, _job_id="ist:" + last
-                    )
-                else:
-                    await asyncio.to_thread(scheduled, state.store, state.settings, now)
-            if state.playing:
+            if maintenance_only:
+                now = datetime.now(IST)
+                if state.settings.enable_scheduler and last != now.isoformat(
+                    timespec="minutes"
+                ):
+                    last = now.isoformat(timespec="minutes")
+                    await dispatch(state, now)
+            elif state.playing:
                 await asyncio.to_thread(advance, state.store, state.settings)
                 state.playing = (await asyncio.to_thread(state.store.read)).body[
                     "playing"
                 ]
-        except Exception:  # noqa: BLE001 - keep background loop alive and log only generic diagnostics
+        except Exception:  # noqa: BLE001 - isolate failures without logging provider payloads
             logger.error("Desk scheduler failed")
-            state.playing = False
+            if not maintenance_only:
+                state.playing = False
             try:
-                await asyncio.to_thread(error, state.store, state.settings)
-            except Exception:  # noqa: BLE001 - keep background loop alive and log only generic diagnostics
+                await asyncio.to_thread(
+                    error, state.store, state.settings, pause=not maintenance_only
+                )
+            except Exception:  # noqa: BLE001 - an unavailable database should not kill the clock
                 logger.error("Could not persist failure event")
         await asyncio.sleep(1)
+
+
+async def loop(state):
+    # Slow external health checks should not delay replay or its protective exits.
+    await asyncio.gather(
+        _clock(state, maintenance_only=True), _clock(state, maintenance_only=False)
+    )
 
 
 async def maintenance(ctx, minute):
