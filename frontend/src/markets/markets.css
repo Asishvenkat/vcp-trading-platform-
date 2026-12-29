@@ -1,0 +1,186 @@
+.mk {
+  --mk-accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --mk-vol-up: rgba(43, 205, 156, .43);
+  --mk-vol-down: rgba(247, 97, 119, .43);
+  --mk-ma50: #59b7fd;
+  --mk-ma150: #e99a61;
+  --mk-ma200: #ab86ec;
+  container: markets / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 20px;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="light"] .mk {
+  --mk-ma50: #1789d7;
+  --mk-ma150: #bf670d;
+  --mk-ma200: #9362d7;
+}
+.mk h1 { font-size: 24px; letter-spacing: -.6px; font-weight: 650 }
+.mk h3 { font-size: 15px; line-height: 1.4; letter-spacing: -.25px; font-weight: 600 }
+.mk h3 small { color: var(--muted); font-size: 13px; margin-left: 4px; font-weight: 500 }
+.mk b, .mk strong { font-weight: 600 }
+.mk button { transition: color .15s, background .15s, border-color .15s }
+.mk .mk-link { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--accent); font-weight: 550 }
+.mk .mk-link:hover { text-decoration: underline }
+.mk-flex, .mk-toolbar, .mk-title, .mk-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.mk-toolbar { padding: 16px 18px }
+.mk-fill { flex: 1 }
+.mk-foot { justify-content: space-between; color: var(--muted); font-size: 12px; padding: 14px 18px; border-top: 1px solid var(--border) }
+.mk-pager { display: flex; align-items: center; gap: 8px }
+.mk-pager span { margin-right: 5px }
+.mk .mk-pager button { width: 28px; height: 28px; padding: 0 }
+.mk .mk-blank { display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; gap: 16px; padding: 60px 18px; color: var(--muted) }
+.mk-search { display: flex; align-items: center; width: clamp(175px, 23cqw, 285px); position: relative; color: var(--muted) }
+.mk-search > svg { position: absolute; left: 11px; pointer-events: none }
+.mk .mk-search input { width: 100%; padding: 0 32px; height: 36px; font-size: 13px }
+.mk-search button { position: absolute; right: 3px; width: 28px; height: 28px; display: grid; place-items: center }
+.mk-search button:hover { color: var(--text) }
+.mk-star, .mk-open { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--muted); flex-shrink: 0; vertical-align: middle }
+.mk-star:hover, .mk-open:hover { background: var(--raised); color: var(--text) }
+.mk-star[aria-pressed="true"], .mk-star:hover { color: var(--amber) }
+.mk-symbol { text-align: left; display: block; min-width: 0 }
+.mk-symbol b { color: var(--text); font-size: 13px }
+.mk-symbol:hover b { color: var(--accent) }
+.mk-symbol small { color: var(--muted); font-size: 11px; margin-top: 2px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14ch }
+.mk-stage { --tone: var(--muted); display: inline-flex; align-items: center; gap: 6px; line-height: 1.3; padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 550; color: var(--tone); background: color-mix(in srgb, var(--tone) 11%, transparent); white-space: nowrap }
+.mk-stage::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--tone) }
+.mk-stage[data-stage="Breakout detected"] { --tone: var(--green) }
+.mk-stage[data-stage="Near breakout"] { --tone: var(--amber) }
+.mk-stage[data-stage="Valid VCP"] { --tone: var(--accent) }
+.mk-stage[data-stage="Developing VCP"] { --tone: var(--mk-ma50) }
+.mk-stage[data-stage="Invalidated pattern"] { --tone: var(--red) }
+.mk-score { display: inline-flex; align-items: center; gap: 7px; font-weight: 550 }
+.mk-score > span, .mk-leg div > div, .mk-progress { display: block; height: 4px; border-radius: 10px; background: var(--border); overflow: hidden }
+.mk-score > span { width: 39px }
+.mk-score i, .mk-leg i, .mk-progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent) }
+.mk-score[data-grade="high"] i { background: var(--green) }
+.mk-score[data-grade="low"] i { background: var(--muted) }
+.mk .mk-reasons { display: grid; gap: 8px; list-style: disc; margin: 10px 0 0 16px; padding: 0; color: var(--muted); font-size: 13px; line-height: 1.55; white-space: normal }
+.mk-reasons li::marker { color: var(--accent) }
+.mk-tabs { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg) }
+.mk-tabs button { padding: 5px 9px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.3; white-space: nowrap }
+.mk-tabs button:hover { color: var(--text) }
+.mk-tabs [aria-pressed=true] { color: var(--text); background: var(--raised); box-shadow: 0 1px 4px #0001 }
+
+/* Scanner and watchlist */
+.mk-scanner { scroll-margin-top: 92px }
+.mk-criteria { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; background: var(--bg); border-block: 1px solid var(--border); padding: 16px 18px }
+.mk-criteria label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px }
+.mk .mk-criteria input { width: 115px }
+.mk .mk-criteria input, .mk .mk-criteria select { height: 36px }
+.mk-stages { display: flex; flex-wrap: wrap; gap: 0 20px; padding: 0 18px; margin-top: 2px }
+.mk-stages button { display: flex; align-items: center; gap: 6px; padding: 8px 0 12px; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; font-size: 13px }
+.mk-stages button:hover { color: var(--text) }
+.mk-stages button[aria-pressed=true] { border-bottom-color: var(--accent); color: var(--accent) }
+.mk-stages b { font-size: 11px; background: var(--raised); border-radius: 5px; padding: 1px 5px }
+.mk-stages button[aria-pressed=true] b { background: var(--mk-accent-soft) }
+.mk-table-wrap { width: 100%; overflow: auto }
+.mk .mk-table { width: 100%; border-spacing: 0; border-collapse: collapse; font-size: 13px; line-height: 1.4; white-space: nowrap; text-align: right }
+.mk .mk-table th, .mk .mk-table td { padding: 10px 9px; text-align: right; border: 0; border-top: 1px solid var(--border); vertical-align: middle }
+.mk .mk-table th { font-size: 12px; font-weight: 500; color: var(--muted); background: color-mix(in srgb, var(--raised) 50%, transparent); letter-spacing: normal; text-transform: none }
+.mk .mk-table [data-field="symbol"], .mk .mk-table [data-field="status"] { text-align: left }
+.mk .mk-table th:first-child, .mk .mk-table td:first-child { padding-right: 0; width: 38px }
+.mk .mk-table th:last-child, .mk .mk-table td:last-child { padding-left: 0; width: 38px }
+.mk .mk-table th button { display: inline-flex; align-items: center; gap: 4px }
+.mk .mk-table th[aria-sort=none] svg { opacity: .4 }
+.mk .mk-table th[aria-sort=ascending], .mk .mk-table th[aria-sort=descending], .mk .mk-table th button:hover { color: var(--text) }
+.mk .mk-table tbody tr:hover { background: color-mix(in srgb, var(--raised) 50%, transparent) }
+.mk .mk-table tr[data-open=true] { background: var(--mk-accent-soft) }
+.mk .mk-table td[colspan] { padding: 0; text-align: left; white-space: normal }
+.mk-details { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; background: var(--bg); padding: 18px 20px }
+.mk-breakdown { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; margin-top: 14px }
+.mk-breakdown dt { color: var(--muted); font-size: 11px; margin-bottom: 4px }
+
+/* Analysis */
+.mk-title { gap: 14px }
+.mk-title p { font-size: 12px; margin-top: 2px }
+.mk-quote { display: flex; align-items: baseline; gap: 10px; font-weight: 500; font-size: 14px }
+.mk-quote b { font-size: 24px; letter-spacing: -.6px }
+.mk-analysis, .mk-breakout { display: grid; gap: 18px; grid-template-columns: minmax(0,1fr) minmax(240px,24%) }
+.mk-breakout { grid-template-columns: 1fr 1fr 1fr }
+.mk-setup, .mk-technical, .mk-contractions, .mk-verdict { padding: 20px; min-width: 0 }
+.mk-setup h3:not(:first-child) { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border) }
+.mk-setup p, .mk-contractions p { font-size: 13px; margin-top: 12px }
+.mk-setup .mk-link { margin-top: 24px }
+.mk-facts { display: grid; gap: 13px; margin-top: 16px; font-size: 13px }
+.mk-facts > div { display: flex; justify-content: space-between; gap: 8px }
+.mk-facts dt { display: flex; align-items: center; gap: 7px; color: var(--muted) }
+.mk-facts dd { font-weight: 550 }
+.mk-leg { margin-top: 14px; display: flex; align-items: center; gap: 12px; font-size: 13px }
+.mk-leg > div { flex: 1 }
+.mk-leg small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 5px }
+.mk-leg span { min-width: 48px; text-align: right }
+.mk-chart { display: flex; flex-direction: column; min-width: 0; padding: 16px 0 12px }
+.mk-chart-title, .mk-readout, .mk-indicators { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-inline: 18px }
+.mk-chart-title h3 { flex: 1; white-space: nowrap }
+.mk-readout { padding-block: 14px; font-size: 11.5px; color: var(--muted); gap: 4px 10px }
+.mk-readout b { font-weight: 500 }
+.mk-plot { flex: 1; min-height: 320px; position: relative }
+.mk-plot .mk-blank { position: absolute; inset: 0; background: var(--panel) }
+.mk-chart-host { position: absolute; inset: 0 8px }
+.mk-indicators { gap: 4px 14px; font-size: 11px; color: var(--muted); padding-top: 10px }
+.mk-indicators button { display: inline-flex; align-items: center; gap: 5px; padding-block: 3px; color: var(--text) }
+.mk-indicators button[aria-pressed=false] { opacity: .55; text-decoration: line-through }
+.mk-indicators i, .mk-facts i { width: 7px; height: 7px; border-radius: 2px; background: var(--muted) }
+.mk-indicators [data-indicator="50 DMA"] { background: var(--mk-ma50) }
+.mk-indicators [data-indicator="150 DMA"] { background: var(--mk-ma150) }
+.mk-indicators [data-indicator="200 DMA"] { background: var(--mk-ma200) }
+.mk-indicators [data-indicator=VCP], .mk-facts [data-level=Pivot] { background: var(--amber) }
+.mk-indicators [data-indicator=Levels], .mk-facts [data-level=Entry] { background: var(--accent) }
+.mk-facts [data-level=Stop-loss] { background: var(--red) }
+.mk-facts [data-level=Target] { background: var(--green) }
+.mk-indicators a { margin-left: auto }
+.mk-indicators a:hover { color: var(--text) }
+@container markets (max-width: 970px) {
+  .mk .mk-table [data-field=rs] { display: none }
+  .mk-stages { gap: 0 15px }
+  .mk .mk-table th, .mk .mk-table td { padding-inline: 6px }
+  .mk-breakout { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .mk-verdict { grid-column: 1 / -1 }
+}
+@container markets (max-width: 840px) {
+  .mk .mk-table [data-field=rvol], .mk .mk-table [data-field=distance] { display: none }
+  .mk-analysis { grid-template-columns: 1fr }
+  .mk-setup .mk-facts { grid-template-columns: 1fr 1fr; column-gap: 28px }
+  .mk-quote b { font-size: 21px }
+}
+@container markets (max-width: 695px) {
+  .mk .mk-table [data-field=pivot], .mk .mk-table .mk-score > span { display: none }
+  .mk-title .mk-fill { flex-basis: 100%; height: 0; margin-block: -6px }
+  .mk-title, .mk-toolbar { gap: 8px }
+  .mk-quote { margin-right: auto; gap: 6px }
+  .mk .mk-toolbar { padding: 12px }
+  .mk-toolbar .mk-fill { display: none }
+  .mk-toolbar .mk-search { flex: 1 0 150px }
+  .mk-stages { padding-inline: 12px; gap: 0 12px }
+  .mk-stages button { font-size: 12px; padding-block: 7px }
+  .mk .mk-table th[aria-sort=none] svg { display: none }
+  .mk .mk-table td, .mk .mk-table th { font-size: 12px }
+  .mk-chart-title, .mk-readout, .mk-indicators { padding-inline: 12px }
+  .mk-breakout { grid-template-columns: 1fr }
+  .mk .mk-table .mk-symbol small { max-width: 12ch }
+}
+@container markets (max-width: 555px) {
+  .mk .mk-table [data-field=status] { display: none }
+  .mk .mk-table .mk-symbol b { font-size: 12px }
+  .mk-chart-title h3 { flex-basis: 100% }
+  .mk-chart-title .mk-tabs { margin-right: auto }
+  .mk-readout span:first-child { flex-basis: 100% }
+  .mk-title p { font-size: 11px }
+  .mk-title h1 { font-size: 20px }
+  .mk-setup, .mk-technical, .mk-verdict, .mk-contractions { padding: 16px }
+  .mk-setup .mk-facts { grid-template-columns: 1fr }
+  .mk-toolbar .btn { font-size: 12px; padding-inline: 10px }
+  .mk .mk-scanner .mk-search { flex-basis: calc(100% - 110px) }
+  .mk .mk-table th, .mk .mk-table td { padding-inline: 4px; font-size: 12px }
+  .mk .mk-table th:first-child, .mk .mk-table td:first-child, .mk .mk-table th:last-child, .mk .mk-table td:last-child { width: 32px }
+  .mk-foot { padding: 12px; font-size: 11px }
+  .mk-details { padding: 14px }
+}
+@container markets (max-width: 395px) {
+  .mk .mk-table [data-field=score] { display: none }
+  .mk .mk-tabs button { padding-inline: 7px }
+  .mk-quote { flex-direction: column; gap: 0; font-size: 12px }
+}
