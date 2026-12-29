@@ -32,7 +32,7 @@ export function Watch({ symbol, data, watch }: Pick<MarketsProps, 'symbol'|'data
 }
 
 export function StockName({ stock, navigate }: { stock: Stock; navigate: MarketsProps['navigate'] }) {
-  return <button className="mk-symbol" onClick={() => navigate('analysis', stock.symbol)}
+  return <button className="mk-symbol" data-label={stages[stock.status]} onClick={() => navigate('analysis', stock.symbol)}
     aria-label={'Analyze ' + stock.symbol} title={stock.name + ' · ' + stock.sector}>
     <b>{stock.symbol}</b>
     <small>{stock.name}</small>

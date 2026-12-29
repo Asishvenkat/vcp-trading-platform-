@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowUpRight, CircleAlert, RefreshCw } from 'lucide-react'
 import { api } from '../api'
+import { signed as signedMoney } from '../ui'
 import type { Analysis, Stock } from '../types'
 import { PriceChart } from './Chart'
 import { Change, Reasons, rupees, Score, signed, Stage, Watch } from './Shared'
@@ -88,7 +89,7 @@ export function AnalysisPage({ data, symbol, navigate, trade, watch }: MarketsPr
       <section className="panel mk-setup">
         <h3>{position ? 'Open position' : 'Projected levels'}</h3>
         {position && <p>{position.qty} shares <span className={position.unrealized < 0 ? 'negative' : 'positive'}>
-          {position.unrealized < 0 ? '−' : '+'}₹{Math.abs(position.unrealized).toFixed(2)}
+          {signedMoney(position.unrealized)}
         </span></p>}
         <dl className="mk-facts">
           {levels.map(([key, value]) => <div key={key}>

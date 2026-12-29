@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
-import type { Stock } from '../types'
+import type { Snapshot, Stock } from '../types'
+import { Catalog } from './Catalog'
 import { Change, Pager, rupees, SearchStock, signed, tone } from './Shared'
 import { defaults, matchStock, type MarketsProps } from './stocks'
 
@@ -10,7 +11,8 @@ function meanChange(stocks: Stock[]) {
   return stocks.reduce((acc, stock) => acc + stock.change, 0) / stocks.length
 }
 
-function Breadth({ stocks }: { stocks: Stock[] }) {
+function Breadth({ data }: { data: Snapshot }) {
+  const { stocks } = data
   const up = stocks.filter(s => s.change > 0).length
   const down = stocks.filter(s => s.change < 0).length
   const stats = [
@@ -30,6 +32,7 @@ function Breadth({ stocks }: { stocks: Stock[] }) {
     </div>
     <div><span>Equal-weight return</span><strong><Change value={meanChange(stocks)}/></strong></div>
     <div><span>Above 200 DMA</span><strong>{stocks.filter(s => s.ma200 > 0 && s.price > s.ma200).length} <small>/ {stocks.length}</small></strong></div>
+    <Catalog rules={data.config.scanner}/>
   </section>
 }
 
@@ -68,7 +71,7 @@ export function Market({ data, navigate }: MarketsProps) {
   const choose = (s: string) => { setSector(s); setIndex(0) }
   if (!data.stocks.length) return <p className="panel mk-blank">No market data yet.</p>
   return <>
-    <Breadth stocks={data.stocks}/>
+    <Breadth data={data}/>
     <div className="mk-map">
       <section className="panel mk-heat">
         <div className="mk-toolbar">

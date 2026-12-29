@@ -34,7 +34,7 @@ function mountChart(host: HTMLDivElement, hover: (c?: Candle) => void) {
         textColor: color('muted'), fontSize: 11, fontFamily: vars.fontFamily,
       },
       rightPriceScale: { borderColor: color('border'), scaleMargins: { top: .1, bottom: .26 } },
-      timeScale: { borderColor: color('border'), rightOffset: 5 },
+      timeScale: { borderColor: color('border'), lockVisibleTimeRangeOnResize: true },
     } as const
   }
 
@@ -57,6 +57,7 @@ function mountChart(host: HTMLDivElement, hover: (c?: Candle) => void) {
   }))
   let bars = new Map<Time, Candle>()
   let overlays: IPriceLine[] = []
+  let compact = host.clientWidth < 540
   let activeRange: Range | undefined
   let range: Range = '6M'
   let redraw = () => {}
@@ -71,6 +72,7 @@ function mountChart(host: HTMLDivElement, hover: (c?: Candle) => void) {
   function display(props: ChartProps, selection: Range, hidden: Set<Indicator>) {
     range = selection
     const intraday = range === '5m'
+    const previous = bars.size
     const data = intraday ? props.intraday : candlesForDisplay(props.history, props.intraday)
     bars = new Map(data.map(d => [chartTime(d.time), d]))
     const visible = (key: Indicator) => !hidden.has(key)
@@ -103,7 +105,7 @@ function mountChart(host: HTMLDivElement, hover: (c?: Candle) => void) {
         ] as const
         for (const [title, price, lineColor] of levels) {
           if (price > 0) overlays.push(candles.createPriceLine({
-            price, title, color: lineColor, lineWidth: 1, lineStyle: LineStyle.Dashed,
+            price, title: compact ? title[0] : title, color: lineColor, lineWidth: 1, lineStyle: LineStyle.Dashed,
           }))
         }
       }
@@ -123,13 +125,21 @@ function mountChart(host: HTMLDivElement, hover: (c?: Candle) => void) {
       markers.setMarkers(points.sort((a, b) => Number(a.time) - Number(b.time)))
     }
     redraw()
-    if (activeRange !== range || bars.size === 1) reset()
+    if (activeRange !== range || (intraday && previous !== bars.size)) reset()
     activeRange = bars.size ? range : undefined
   }
   const observer = new MutationObserver(() => redraw())
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  const observerSize = new ResizeObserver(() => {
+    const small = host.clientWidth < 540
+    if (compact !== small) {
+      compact = small
+      redraw()
+    }
+  })
+  observerSize.observe(host)
   return {
-    display, reset, destroy: () => { observer.disconnect(); chart.remove() },
+    display, reset, destroy: () => { observer.disconnect(); observerSize.disconnect(); chart.remove() },
   }
 }
 
