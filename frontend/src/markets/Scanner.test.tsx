@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Snapshot, Stock } from '../types'
 import { Scanner } from './Scanner'
+import { Market } from './Market'
+import { Monitor, Signals } from './Monitor'
 import { candlesForDisplay, chartTime, movingAverage } from './series'
 import { sortStocks, type MarketsProps } from './stocks'
 
@@ -17,7 +19,11 @@ const rejected: Stock = {
   status: 'Rejected', score: 10, rs: 8, reasons: ['Thin market'], pivot: 0,
 }
 function setup(stocks: Stock[] = [stock, rejected]) {
-  const data = { stocks, watchlist: ['INFY'], last_scan: '09:00', time: '09:20' } as Snapshot
+  const data = { stocks, watchlist: ['INFY'], last_scan: '09:00', time: '09:20',
+    cursor: 1, length: 75, date: '2026-06-12', auto: true, positions: [],
+    config: { entry: { mode: 'realtime', buffer_pct: 0.2, max_distance_pct: 1, min_rvol: 1.5 } },
+    signals: [],
+  } as unknown as Snapshot
   return {
     data, page: 'scanner', symbol: 'INFY', trade: vi.fn(), watch: vi.fn(), scan: vi.fn(), navigate: vi.fn(),
   } satisfies MarketsProps
@@ -107,5 +113,45 @@ describe('chart data', () => {
     expect(output).toHaveLength(3)
     expect(output.at(-1)).toEqual({ time: '2026-03-04', open: 99, high: 111, low: 98, close: 110, volume: 90 })
     expect(chartTime(intraday[1].time) - chartTime(intraday[0].time)).toBe(300)
+  })
+})
+
+describe('market data and replay', () => {
+  it('shows equal-weighted breadth and filters the heatmap by sector', () => {
+    const props = setup([stock, { ...rejected, change: -0.1 }])
+    render(<Market {...props}/>)
+    expect(screen.getByText('+1.00%')).toBeInTheDocument()
+    fireEvent.click(button(/^Energy/))
+    expect(screen.queryByText('INFY')).not.toBeInTheDocument()
+    fireEvent.click(button(/^BPCL/))
+    expect(props.navigate).toHaveBeenCalledWith('analysis', 'BPCL')
+    fireEvent.click(button('Show all sectors'))
+    expect(button(/^INFY/)).toBeInTheDocument()
+  })
+  it('shows only current setups by default and supports browsing other quotes', () => {
+    const props = setup()
+    render(<Monitor {...props}/>)
+    expect(screen.queryByText('BPCL')).not.toBeInTheDocument()
+    expect(screen.getByText('₹1,563.12')).toBeInTheDocument()
+    fireEvent.click(button('All stocks'))
+    expect(button('Analyze BPCL')).toBeInTheDocument()
+    fireEvent.click(button('Watchlist'))
+    fireEvent.click(button('Paper trade'))
+    expect(props.trade).toHaveBeenCalledWith('INFY', 'BUY')
+  })
+  it('shows signal reasons, expiration and order actions only on active signals', () => {
+    const props = setup()
+    const base = {
+      id: 'S1', symbol: 'INFY', time: '2026-06-12T09:20', mode: 'realtime', expires: '2026-06-12T09:35',
+      pivot: 1560, entry: 1564, price: 1564, rvol: 2.4, status: 'Active', reason: 'Volume confirmed',
+    }
+    props.data.signals = [base, { ...base, id: 'S2', symbol: 'TCS', status: 'Failed', reason: 'Below pivot' }]
+    render(<Signals {...props}/>)
+    expect(screen.getByText(/Expires 09:35 IST/)).toBeInTheDocument()
+    fireEvent.click(button('Paper trade'))
+    expect(props.trade).toHaveBeenCalledWith('INFY')
+    fireEvent.change(screen.getByLabelText('Signal status'), { target: { value: 'Failed' } })
+    expect(screen.queryByText('Paper trade')).not.toBeInTheDocument()
+    expect(screen.getByText('Below pivot')).toBeInTheDocument()
   })
 })
