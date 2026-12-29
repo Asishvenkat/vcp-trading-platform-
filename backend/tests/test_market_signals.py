@@ -80,3 +80,27 @@ def test_filters(change):
 def test_config_guardrails(change):
     with pytest.raises(ValidationError):
         EntryConfig(**change)
+
+
+def test_stop_limit_ignores_crossing_before_the_entry_window():
+    from app.engine import RiskConfig, new_account, process
+
+    risk = RiskConfig()
+    setup = {"SBIN": {"status": "Near breakout", "price": 99, "pivot": 100}}
+    bar = {
+        "time": "2026-06-12T09:20",
+        "open": 100,
+        "high": 100.45,
+        "low": 98,
+        "close": 99,
+        "path": "OHLC",
+        "volume": 100_000,
+        "rvol": 2,
+        "spread": 0,
+    }
+    # The high occurred at 09:17. Later marks must not use it as a new trigger.
+    for start, expected in [("09:17", True), ("09:18", False)]:
+        account = new_account(risk)
+        rules = EntryConfig(mode="advance", start_time=start)
+        process(account, {"SBIN": bar}, setup, risk, rules)
+        assert bool(account.signals) == expected

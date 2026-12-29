@@ -100,7 +100,10 @@ def evaluate(
         return decision("Spread exceeds limit or is unavailable")
 
     if config.mode == "advance":
-        if not bar.get("high", bar["close"]) >= trigger:
+        # For individual prints the running high may predate the entry
+        # window. Only replay the high when handed a whole OHLC candle.
+        observed = bar["close"] if "bar_time" in bar else bar.get("high", bar["close"])
+        if not math.isfinite(observed) or observed < trigger:
             return decision("Stop trigger not reached")
         price = max(trigger, bar["open"])
     else:
