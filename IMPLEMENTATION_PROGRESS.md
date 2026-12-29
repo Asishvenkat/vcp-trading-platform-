@@ -14,3 +14,5 @@ Base feature/telegram-signals at 0eaa9f9. Preserve the single-operator trust bou
 10. Document architecture and run full regression.
 
 Phase 2 · Connect FYERS history to validated catalog and persist research snapshots. 14 passed, 1 warning in 5.38s
+
+Phase 3 · Extend shared paper costs and exposure guards with durable FYERS simulation tickets. 57 passed, 1 warning in 12.07s

@@ -1,6 +1,6 @@
 """Catalog-backed research. Never consult the demo tape."""
 
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -112,3 +112,170 @@ def profile(request: Request, data: Profile):
             str(data.as_of)
         ] = data.model_dump(mode="json")
         audit(h.data, "Profile " + stock.symbol)
+
+
+from typing import Literal
+from uuid import uuid4
+
+from . import analytics, engine
+from .db import Instrument
+from .intelligence import notify
+
+
+class Ticket(Strict):
+    symbol: str
+    qty: int = Field(gt=0, le=10000000)
+    limit: float | None = Field(None, gt=0)
+    side: Literal["BUY", "SELL"] = "BUY"
+    action: Literal["place", "modify", "cancel"] = "place"
+    id: str = ""
+
+
+@router.post("/ticket")
+def ticket(request: Request, t: Ticket):
+    with transaction(request.app.state) as (_, h, w):
+        d = h.data
+        pending = d.setdefault("tickets", {})
+        key = uuid4().hex if t.action == "place" else t.id
+        if t.action != "place" and pending.get(key, {}).get("status") != "Pending":
+            raise ValueError("Not pending")
+        if t.action == "cancel":
+            pending[key]["status"] = "Cancelled"
+        else:
+            if t.side == "BUY" and (w.account.halted or d.get("halt")):
+                raise ValueError("Simulation halted")
+            pending[key] = {
+                **t.model_dump(),
+                "symbol": ticker(t.symbol),
+                "id": key,
+                "status": "Pending",
+                "created": clock().isoformat(),
+            }
+        audit(d, str(pending[key]))
+        return pending[key]
+
+
+def settle(state):
+    from .calendar_nse import is_open
+    from .recommendations import snapshot
+
+    now = clock()
+    if not is_open(now):
+        return
+    with transaction(state) as (_, h, _w):
+        pending = [
+            x for x in h.data.get("tickets", {}).values() if x["status"] == "Pending"
+        ]
+    for t in pending:
+        quote = snapshot(state.settings, t["symbol"], None, False)
+        if not quote:
+            continue
+        with transaction(state) as (db, h, w):
+            d = h.data
+            now = clock()
+            risk = w.config.risk
+            stamp = datetime.fromisoformat(quote["time"])
+            if (
+                not is_open(now)
+                or not 0 <= (now - stamp).total_seconds() <= 60
+                or (stamp - datetime.fromisoformat(t["created"])).total_seconds()
+                < risk.latency_seconds
+                or d["tickets"][t["id"]] != t
+                or (t["side"] == "BUY" and (w.account.halted or d.get("halt")))
+            ):
+                continue
+            price = engine._execution_price(quote["price"], 0, t["side"], risk)
+            if t["limit"] and (
+                price > t["limit"] if t["side"] == "BUY" else price < t["limit"]
+            ):
+                continue
+            a = ledger(d, risk)
+            symbol = t["symbol"]
+            if stock := db.get(Instrument, symbol):
+                a.sectors[symbol] = stock.sector
+            if t["side"] == "SELL":
+                p = engine._position(a, symbol)
+                if p and p.get("signal"):
+                    from .db import Record
+                    from .intelligence import records
+
+                    row = db.scalar(records(db, h).where(Record.key == p["signal"]))
+                else:
+                    row = None
+            item = engine.order(
+                a,
+                symbol,
+                t["side"],
+                t["qty"],
+                {
+                    "time": now.isoformat()[:19],
+                    "close": quote["price"],
+                    "volume": quote["volume"],
+                    "bar_time": str(now.date()),
+                },
+                {},
+                risk,
+                limit=t["limit"],
+                client_id=t["id"],
+            )
+            if item["filled"] and t["side"] == "SELL" and row:
+                from .intelligence import exits
+
+                exits(d, row, a.trades)
+            d["tickets"][t["id"]].update(status=item["status"], result=item)
+            d["account"] = a.model_dump(mode="json")
+            audit(d, item["id"] + " " + item["status"])
+            notify(
+                d,
+                ("Opened" if t["side"] == "BUY" else "Closed")
+                if item["filled"]
+                else "Risk",
+                symbol + " " + item["reason"],
+            )
+
+
+def ledger(d, risk):
+    return (
+        engine.Account.model_validate(d["account"])
+        if "account" in d
+        else engine.new_account(risk)
+    )
+
+
+@router.get("/portfolio")
+def portfolio(request: Request):
+    with transaction(request.app.state) as (_, h, w):
+        a = ledger(h.data, w.config.risk)
+        return {
+            "simulation": True,
+            "tickets": list(h.data.get("tickets", {}).values()),
+            "paused": h.data.get("halt", False),
+            "summary": engine.summary(a, w.config.risk),
+            "positions": a.positions,
+            "orders": a.orders,
+            "trades": a.trades,
+            "reconciliation": engine.reconcile(a),
+            "metrics": analytics.metrics(a, w.config.risk),
+        }
+
+
+@router.post("/control/{action}")
+def control(request: Request, action: Literal["pause", "resume", "reset"]):
+    with transaction(request.app.state) as (db, h, w):
+        if action == "reset":
+            if not h.data.get("halt"):
+                raise ValueError("Pause before resetting")
+            db.add(
+                Experiment(
+                    owner=h.owner,
+                    kind="account",
+                    stamp=clock().isoformat(),
+                    body={k: h.data.pop(k, {}) for k in ("account", "tickets")},
+                )
+            )
+            h.data["account"] = engine.new_account(w.config.risk).model_dump(
+                mode="json"
+            )
+        else:
+            h.data["halt"] = action == "pause"
+        audit(h.data, "Paper " + action)

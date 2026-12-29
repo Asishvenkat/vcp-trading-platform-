@@ -21,6 +21,17 @@ class RiskConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
+    charge_version: int = Field(1, ge=1)
+    stt_buy_bps: float = Field(0, ge=0, le=500)
+    stt_sell_bps: float = Field(0, ge=0, le=500)
+    exchange_bps: float = Field(0, ge=0, le=500)
+    stamp_bps: float = Field(0, ge=0, le=500)
+    gst_pct: float = Field(0, ge=0, le=100)
+    spread_bps: float = Field(0, ge=0, le=500)
+    latency_seconds: int = Field(0, ge=0, le=3600)
+    weekly_loss_pct: float = Field(100, gt=0, le=100)
+    drawdown_limit_pct: float = Field(100, gt=0, le=100)
+    sector_limit_pct: float = Field(100, gt=0, le=100)
     capital: float = Field(1_000_000, ge=1_000, le=1_000_000_000)
     stop_mode: Literal["fixed", "atr", "swing"] = "fixed"
     stop_pct: float = Field(2, ge=0.1, le=50)
@@ -48,6 +59,7 @@ class Account(BaseModel):
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
+    sectors: dict[str, str] = Field(default_factory=dict)
     capital: float
     cash: float
     auto: bool = True
@@ -219,12 +231,14 @@ def levels(price: float, setup: dict, risk: RiskConfig) -> dict:
     }
 
 
-def _cost(price: float, qty: int, risk: RiskConfig) -> float:
-    return round(price * qty * (risk.brokerage_bps + risk.expenses_bps) / 10_000, 2)
+def _cost(price: float, qty: int, risk: RiskConfig, side="BUY") -> float:
+    duty = risk.stt_sell_bps if side == "SELL" else risk.stt_buy_bps + risk.stamp_bps
+    fees = (risk.brokerage_bps + risk.exchange_bps) * (1 + risk.gst_pct / 100)
+    return round(price * qty * (fees + duty + risk.expenses_bps) / 10000, 2)
 
 
 def _execution_price(quote: float, spread: float, side: str, risk: RiskConfig) -> float:
-    friction = risk.slippage_bps / 10_000 + spread / 200
+    friction = (risk.slippage_bps + risk.spread_bps / 2) / 10_000 + spread / 200
     return max(
         0.01, round(quote * (1 + friction if side == "BUY" else 1 - friction), 2)
     )
@@ -258,6 +272,38 @@ def _buy_checks(
 
     plan = levels(price, setup, risk)
     equity = _equity(account)
+    if risk.drawdown_limit_pct < 100 or risk.weekly_loss_pct < 100:
+        peak = max([account.capital] + [p["equity"] for p in account.equity_curve])
+        monday = (
+            (
+                datetime.fromisoformat(time)
+                - timedelta(days=datetime.fromisoformat(time).weekday())
+            )
+            .date()
+            .isoformat()
+        )
+        baseline = next(
+            (
+                p["equity"]
+                for p in reversed(account.equity_curve)
+                if p["time"][:10] < monday
+            ),
+            account.capital,
+        )
+        if equity <= peak * (1 - risk.drawdown_limit_pct / 100):
+            raise ValueError("Drawdown limit")
+        if equity <= baseline * (1 - risk.weekly_loss_pct / 100):
+            raise ValueError("Weekly loss limit")
+    from .market import SECTORS
+
+    def sector(s):
+        return account.sectors.get(s, SECTORS.get(s, "Unclassified"))
+
+    allocated = sum(
+        p["price"] * p["qty"]
+        for p in account.positions
+        if sector(p["symbol"]) == sector(symbol)
+    )
     stop_execution = _execution_price(plan["stop"], spread, "SELL", risk)
     exposure = _value(account)
     mark = round(quote, 2)
@@ -274,8 +320,12 @@ def _buy_checks(
         equity_after = round(account.cash - debit + value_after, 2)
         if value_after > equity_after * risk.max_exposure_pct / 100 + 1e-8:
             return "Portfolio exposure exceeded"
+        if allocated + qty * mark > equity_after * risk.sector_limit_pct / 100 + 1e-8:
+            return "Sector exposure exceeded"
         # A gap through the stop can still lose more than this estimate.
-        stop_net = round(qty * stop_execution - _cost(stop_execution, qty, risk), 2)
+        stop_net = round(
+            qty * stop_execution - _cost(stop_execution, qty, risk, "SELL"), 2
+        )
         if round(debit - stop_net, 2) > equity * risk.risk_pct / 100 + 1e-8:
             return "Risk budget exceeded"
         return None
@@ -418,6 +468,7 @@ def order(
         "time": time,
         "symbol": symbol,
         "side": side,
+        "assumptions": risk.model_dump(),
         "requested": qty,
         "qty": qty or 0,
         "quote": quote,
@@ -457,7 +508,7 @@ def order(
             item.update(status="Unfilled", reason="No available volume")
         else:
             filled = min(qty, available)
-            fees = _cost(execution, filled, risk)
+            fees = _cost(execution, filled, risk, side)
             item.update(
                 filled=filled,
                 price=execution,

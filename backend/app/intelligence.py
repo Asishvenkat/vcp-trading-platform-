@@ -15,7 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from . import auth, engine
 from .calendar_nse import IST, is_open
-from .db import Desk, Hub, Record
+from .db import Desk, Hub, Instrument, Record
 from .desk import Workspace
 from .recommendations import Rules, analyze, snapshot, validate
 
@@ -203,6 +203,8 @@ def decide(
                         if "account" in d
                         else engine.new_account(risk)
                     )
+                    if stock := db.get(Instrument, r["symbol"]):
+                        account.sectors[r["symbol"]] = stock.sector
                     tick = {
                         "time": now.isoformat()[:19],
                         "close": m["price"],
@@ -480,7 +482,7 @@ def mark(state):
             risk = w.config.risk.model_copy(
                 update={"partial_at_pct": 0, "trailing_pct": 0, "breakeven_at_pct": 0}
             )
-            row = db.scalar(records(db, h).where(Record.key == p["signal"]))
+            row = db.scalar(records(db, h).where(Record.key == p.get("signal")))
             tick = {
                 "time": now.isoformat()[:19],
                 "bar_time": str(now.date()),
@@ -491,9 +493,11 @@ def mark(state):
             engine._session(a, tick["time"])
             engine._manage_position(a, p, tick, risk)
             engine._loss_guard(a, tick["time"], risk)
-            exits(d, row, a.trades)
-            row.data["latest"] = m
-            flag_modified(row, "data")
+            engine.mark_equity(a, tick["time"])
+            if row:
+                exits(d, row, a.trades)
+                row.data["latest"] = m
+                flag_modified(row, "data")
             d["account"] = a.model_dump(mode="json")
 
 

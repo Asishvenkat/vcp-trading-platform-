@@ -30,3 +30,27 @@ def test_sync(client, monkeypatch):
             == 1
         )
     assert len(client.get("/api/catalog/INFY/candles").json()) == 1
+
+
+def test_tickets(client):
+    t = {"symbol": "INFY", "qty": 4}
+    path = "/api/lab/ticket"
+    key = client.post(path, json=t).json()["id"]
+    assert (
+        client.post(path, json={**t, "action": "modify", "id": key, "qty": 2}).json()[
+            "qty"
+        ]
+        == 2
+    )
+    assert (
+        client.post(path, json={**t, "action": "cancel", "id": key}).json()["status"]
+        == "Cancelled"
+    )
+    assert client.get("/api/lab/portfolio").json()["reconciliation"]["ok"]
+
+
+def test_charges():
+    from app.engine import RiskConfig, _cost
+
+    r = RiskConfig(stt_sell_bps=10, stamp_bps=5)
+    assert _cost(100, 100, r, "SELL") - _cost(100, 100, r) == 5
