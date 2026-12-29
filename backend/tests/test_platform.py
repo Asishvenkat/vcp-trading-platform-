@@ -104,6 +104,7 @@ def test_archive_isolated(client):
     client.post("/api/intelligence/source/-1", json={})
     data = {
         "source": "-1",
+        "chat_id": 1,
         "start": "2024-01-01",
         "end": "2025-01-04",
         "messages": [
@@ -153,3 +154,103 @@ def test_pdf_safe():
     value = ") Tj ET malicious"
     body, _ = export([{"source": value}], "pdf")
     assert value in PdfReader(BytesIO(body)).pages[0].extract_text()
+
+
+def test_master(client, monkeypatch):
+    from types import SimpleNamespace
+
+    import httpx
+
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            text="1,Company,1,2,3,4,5,6,7,NSE:INFY-EQ", raise_for_status=lambda: None
+        ),
+    )
+    assert client.post("/api/lab/master").json() == {"equities": 1}
+
+
+def test_same_open():
+    from app.engine import RiskConfig
+    from app.studies import Study, simulate
+
+    q = Study(**{**WINDOW, "symbols": ["INFY", "TCS"]})
+    b = {"open": 100, "high": 102, "close": 101, "low": 99, "volume": 100000}
+    times = [WINDOW["start"], WINDOW["end"]]
+
+    def size(low):
+        data = {t: {s: b.copy() for s in q.symbols} for t in times}
+        data[times[1]]["INFY"]["low"] = low
+        result = simulate(times, data, {}, q, RiskConfig(), "Momentum", None)
+        return next(o["filled"] for o in result["orders"] if o["symbol"] == "TCS")
+
+    assert size(90) == size(99) > 0
+
+
+def test_latency_settlement_and_restart(client, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from app import lab, recommendations
+    from app.calendar_nse import IST
+
+    now = datetime(2026, 6, 12, 10, tzinfo=IST)
+    monkeypatch.setattr(lab, "clock", lambda: now)
+    quote = {"price": 100, "time": now.isoformat(), "volume": 10000}
+    monkeypatch.setattr(recommendations, "snapshot", lambda *_: quote)
+    with lab.transaction(client.app.state) as (db, _h, w):
+        from app.db import Desk
+
+        row = db.get(Desk, 1)
+        w.config.risk.latency_seconds = 5
+        row.body = w.model_dump(mode="json")
+    client.post("/api/lab/ticket", json={"symbol": "XYZ", "qty": 10, "limit": 101})
+    lab.settle(client.app.state)
+    assert not client.get("/api/lab/portfolio").json()["positions"]
+    now += timedelta(seconds=10)
+    quote["time"] = now.isoformat()
+    lab.settle(client.app.state)
+    lab.settle(client.app.state)
+    result = client.get("/api/lab/portfolio").json()
+    assert result["positions"][0]["qty"] == 10 and len(result["orders"]) == 1
+    assert result["reconciliation"]["ok"]
+    assert client.post("/api/lab/control/reset").status_code == 422
+    client.post("/api/lab/control/pause")
+    client.post("/api/lab/control/reset")
+    assert client.get("/api/lab/history").json()[0]["kind"] == "account"
+
+
+def test_guardrails():
+    from app import engine
+
+    risk = engine.RiskConfig(capital=10000, sector_limit_pct=5, drawdown_limit_pct=5)
+    a = engine.new_account(risk)
+    bar = {"time": "2026-06-12", "close": 100, "volume": 50000}
+    assert "Sector" in engine.order(a, "XYZ", "BUY", 6, bar, {}, risk)["reason"]
+    a.equity_curve = [{"time": "2026-06-11", "equity": 12000}]
+    assert "Drawdown" in engine.order(a, "XYZ", "BUY", 1, bar, {}, risk)["reason"]
+
+
+def test_conflict_and_expiry(client, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from app import intelligence
+    from app.calendar_nse import IST
+
+    now = datetime(2026, 6, 12, 10, tzinfo=IST)
+    monkeypatch.setattr(intelligence, "clock", lambda: now)
+    monkeypatch.setattr(
+        intelligence,
+        "snapshot",
+        lambda *_: {
+            "provider": "FYERS",
+            "time": now.isoformat(),
+            "price": 100,
+            "volume": 80000,
+        },
+    )
+    for text in ("BUY INFY @ 100 SL 98 TGT 106", "SELL INFY @ 100 SL 103 TGT 96"):
+        client.post("/api/intelligence/manual", json={"text": text})
+    now += timedelta(minutes=20)
+    a, b = client.get("/api/intelligence").json()["rows"]
+    assert a["conflict"] == "Manual" and a["status"] == "Review" and b["expired"]

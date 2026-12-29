@@ -60,7 +60,7 @@ export default function Operations({ run, symbols, choose, lists, thresholds, st
       if (!source || !data.id || ![String(data.id), '-' + data.id, '-100' + data.id].includes(source))
         throw Error('Chat ID does not match export')
       warn('')
-      run('archive', { source, start, end, messages: data.messages })
+      run('archive', { chat_id: data.id, source, start, end, messages: data.messages })
     } catch (e) {
       warn((e as Error).message)
     }
@@ -300,6 +300,7 @@ export default function Operations({ run, symbols, choose, lists, thresholds, st
             onChange={(e) => select(e.target.files?.[0])}
           />
           <Button onClick={archive}>Analyze archive</Button>
+          <Button onClick={() => run('reliability')}>Compare archives</Button>
           {error}
         </div>
       </details>

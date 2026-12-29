@@ -59,3 +59,42 @@ The web process owns the asynchronous Telethon reader, quote monitor and deliver
 The parser and optional review assistant feed the same validation function as manual research and replay breakout callbacks. The replay callback is private to Workspace and absent from backtests. VCP validation uses only the current synthetic print and prior setup. The replay run ID changes on reset. Preloaded sample positions and previously stored trades are not backfilled. FYERS-backed simulations share the paper engine and operator risk settings but keep their own capital, fills and risk counters. The emergency halt blocks new entries across both clocks. Exits remain active. There is no broker submission interface in the router.
 
 Signal Rules apply per-field overrides to global defaults. Omitted local fields inherit and explicit null disables an optional condition. A missing required value fails its check. Desk risk ceilings still apply even if a local condition is disabled. Rules, validation inputs, comparisons, mode and execution result are retained for inspection. Analytics aggregate from the journal on read. Observed target and stop counts use subsequent same-day quote samples. Closed simulated positions use actual paper fills with fees, including partial exits. Drawdown is peak-to-trough cumulative realized rupees by close time. Returns use entry notional, holding time uses elapsed minutes. Missing VCP evidence is separate from negative confirmation.
+
+## Research Studio architecture
+
+```mermaid
+flowchart TD
+  Browser[React and TanStack Query] --> Proxy[Caddy HTTPS]
+  Proxy --> API[FastAPI sessions and origin guard]
+  API --> Lab[Research Studio]
+  API --> Desk[Synthetic VCP replay]
+  FYERS[Read-only FYERS] --> Catalog[Instrument and candle catalog]
+  CSV[Authorized CSV] --> Catalog
+  Catalog --> Lab
+  Lab --> Studies[Point-in-time features and independent portfolios]
+  Lab --> Scheduler[Daily strategy scans]
+  Telegram[Authorized Telethon reader] --> Parser[Parser and optional AI review]
+  Parser --> Router[Signal checks and paper-only preferences]
+  Scheduler --> Router
+  Desk --> Router
+  FYERS --> Router
+  Router --> Engine[Virtual execution and risk engine]
+  Studies --> Engine
+  Export[Telegram Desktop export] --> Archive[Isolated historical outcomes]
+  Archive --> DB[(PostgreSQL or local SQLite)]
+  Engine --> DB
+  Lab --> DB
+  DB --> Reports[Authenticated reports]
+  API --> Queue[Redis and ARQ maintenance]
+  DB --> Outbox[Signal outbox and bot delivery]
+```
+
+### Data and execution boundaries
+
+The original synthetic account is still the default. The operational FYERS account and each historical study have independent cash and clocks. No broker order transport exists. Stored research runs use only the catalog. The DSL is bounded, typed and evaluated without dynamic code. Rule operands are validated names or finite numeric values. A higher frame consumes only the preceding aggregated period. The daily or five-minute base feature stream computes 20/50-period averages, 20-period two-standard-deviation bands, 12/26 EMA difference, simple rolling 14-period RSI, ATR and ADX, turnover in crore, VCP and relative strength.
+
+A historical run marks all holdings at the next open, processes prior exits before entries and then consumes the low, high and close for protection. It uses prior-bar volume for the liquidity cap. The low-first path is an assumption. An open gap can cross a stop. A study rejects known in-window corporate actions rather than applying future adjustments to early decisions. Benchmark returns are first-to-last available closes. Each walk-forward fold selects by the previous window's return for each slippage setting independently. Test portfolios start flat. No tuning uses the next window. Selection, slippage and survivorship can materially change results.
+
+Migration 0004 adds owner-linked, indexed experiment snapshots. Phase-specific source settings, strategy revisions, profiles, lists, tickets and schedules extend the operator hub with optional keys so older data is retained. Saved results are returned by owner, with 30-item history pages. The dashboard and reports use read sessions when a hub exists. Research windows are bounded to 5,000 bars per instrument and 50,000 instrument-bars across runs. JSON snapshots simplify atomic transactions but are costly for long-running accounts. PostgreSQL, backups and single-worker limits are described in DEPLOYMENT.md.
+
+Use the in-app Architecture page for a public-safe overview. The regression strategy combines deterministic prefix and portfolio-order tests, isolated database migrations, mocked provider responses, component checks and Chromium journeys including OHLCV import through strategy creation and export.

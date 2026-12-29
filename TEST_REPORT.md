@@ -40,3 +40,7 @@ See [README](README.md) for repeatable local commands and [limitations](REMAININ
 ## Signal branch update
 
 [Signal verification](SIGNAL_REPORT.md#verification-on-this-branch) supersedes the earlier image-build status. The branch passed 141 backend, 10 client and seven end-to-end tests, PostgreSQL migration checks and a disposable Docker image smoke test.
+
+## Platform branch
+
+See [final implementation report](FINAL_IMPLEMENTATION_REPORT.md#verification-evidence) for current evidence. Supersedes older suite counts and deployment configuration. Python passed 155 tests, Vitest passed 10, and Playwright passed eight. External provider operations still require live verification.

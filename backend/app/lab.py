@@ -162,7 +162,7 @@ def settle(state):
     now = clock()
     if not is_open(now):
         return
-    with transaction(state) as (_, h, _w):
+    with transaction(state, readonly=True) as (_, h, _w):
         pending = [
             x for x in h.data.get("tickets", {}).values() if x["status"] == "Pending"
         ]
@@ -180,7 +180,7 @@ def settle(state):
                 or not 0 <= (now - stamp).total_seconds() <= 60
                 or (stamp - datetime.fromisoformat(t["created"])).total_seconds()
                 < risk.latency_seconds
-                or d["tickets"][t["id"]] != t
+                or d.get("tickets", {}).get(t["id"]) != t
                 or (t["side"] == "BUY" and (w.account.halted or d.get("halt")))
             ):
                 continue
@@ -381,3 +381,41 @@ def breakdown(a):
         "best": max(a.trades, key=lambda t: t["pnl"], default=None),
         "worst": min(a.trades, key=lambda t: t["pnl"], default=None),
     }
+
+
+@router.post("/master")
+def master(request: Request):
+    """Refresh NSE equity names without overwriting operator sector metadata."""
+    import csv
+
+    import httpx
+
+    try:
+        response = httpx.get(
+            "https://public.fyers.in/sym_details/NSE_CM.csv",
+            timeout=15,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise ValueError("FYERS master unavailable") from exc
+    equities = {}
+    for row in csv.reader(response.text.splitlines()):
+        if (
+            len(row) > 9
+            and row[9].startswith("NSE:")
+            and row[9].endswith("-EQ")
+            and row[1].strip()
+        ):
+            equities[ticker(row[9])] = row[1].strip()[:160]
+    if not equities:
+        raise ValueError("Unrecognized master format")
+    with transaction(request.app.state) as (db, h, _):
+        stocks = {stock.symbol: stock for stock in db.scalars(select(Instrument))}
+        for symbol, name in equities.items():
+            if symbol in stocks:
+                stocks[symbol].name = name
+            else:
+                db.add(Instrument(symbol=symbol, name=name, sector="Unclassified"))
+        audit(h.data, "Master updated")
+    return {"equities": len(equities)}

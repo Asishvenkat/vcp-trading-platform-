@@ -1,3 +1,4 @@
+import StudyResults from './StudyResults'
 import Operations from './Operations'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
@@ -158,7 +159,7 @@ export default function Lab() {
   useEffect(() => {
     if (!playing || mutation.isPending) return
     const t = setTimeout(() => {
-      if (output.finished || cursor>=5000) play(false)
+      if (output.finished || cursor >= 5000) play(false)
       else replay(cursor + 1)
     }, speed)
     return () => clearTimeout(t)
@@ -338,6 +339,36 @@ export default function Lab() {
       </details>
       <div className="panel">
         <h3>Historical research</h3>
+        <details>
+          <summary>Instrument master and dated fundamentals</summary>
+          <Button onClick={() => run('master', {})}>Sync FYERS equity names</Button>
+          <form
+            className="signalbar"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const fields = Object.fromEntries(new FormData(e.currentTarget))
+              run('profile', { ...fields, cap_cr: Number(fields.cap_cr) })
+            }}
+          >
+            <label>
+              Symbol
+              <input required name="symbol" />
+            </label>
+            <label>
+              Industry
+              <input required name="industry" />
+            </label>
+            <label>
+              Market cap ₹ crore
+              <input type="number" step="any" required name="cap_cr" />
+            </label>
+            <label>
+              Available on
+              <input required type="date" name="as_of" />
+            </label>
+            <Button>Save profile</Button>
+          </form>
+        </details>
         <div className="signalbar">
           <label>
             NSE symbols
@@ -412,6 +443,7 @@ export default function Lab() {
         thresholds={lib.data?.thresholds || {}}
       />
       <Chart result={output} />
+      <StudyResults result={output} key={mutation.submittedAt} />
       <details className="panel" open>
         <summary>Results · simulated</summary>
         <pre className="signal-json" style={{ maxHeight: 420, overflow: 'auto' }}>

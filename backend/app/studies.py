@@ -150,31 +150,47 @@ def simulate(times, data, sectors, q, risk, strategy, definition):
     signals = []
     for now in times:
         engine._session(a, now)
-        for s in q.symbols:
-            b = data[now].get(s)
-            if not b:
-                continue
-            prev = previous.get(s)
-            if prev:
-                side = prev["signal"]
+        current = {s: data[now][s] for s in q.symbols if s in data[now]}
+        # Synchronize the whole portfolio before any allocation at this open.
+        for p in a.positions:
+            if p["symbol"] in current:
+                engine._price_position(p, current[p["symbol"]]["open"])
+        for side in ("SELL", "BUY"):
+            for s, b in current.items():
+                prev = previous.get(s)
+                if not prev or prev["signal"] != side:
+                    continue
                 p = engine._position(a, s)
-                bar = {**b, "volume": prev["volume"], "close": b["open"]}
-                if side and (side == "BUY") != (p is not None):
-                    engine.order(
+                if (side == "BUY") == bool(p):
+                    continue
+                bar = {"time": now, "volume": prev["volume"], "close": b["open"]}
+                engine.order(
+                    a,
+                    s,
+                    side,
+                    None,
+                    bar,
+                    {"atr": prev.get("atr") or 0, "swing_low": prev["low"]},
+                    risk,
+                    source=strategy,
+                )
+        for field in ("open", "low", "high", "close"):
+            for p in list(a.positions):
+                s = p["symbol"]
+                if s in current:
+                    b = current[s]
+                    engine._manage_position(
                         a,
-                        s,
-                        side,
-                        None,
-                        bar,
-                        {"atr": prev.get("atr") or 0, "swing_low": prev["low"]},
+                        p,
+                        {
+                            "time": now,
+                            "open": b["open"],
+                            "close": b[field],
+                            "volume": previous[s]["volume"],
+                        },
                         risk,
-                        source=strategy,
                     )
-                if p := engine._position(a, s):
-                    for price in [b["open"], b["low"], b["high"], b["close"]]:
-                        if not p["qty"]:
-                            break
-                        engine._manage_position(a, p, {**bar, "close": price}, risk)
+        for s, b in current.items():
             action, checks = (
                 evaluate(definition, b)
                 if definition
@@ -262,6 +278,27 @@ def study(request: Request, q: Study):
                 else []
             )
             runs.append(run)
+    # Pick a trailing-window winner separately for each cost assumption.
+    # Never choose a fee rate from later realized performance.
+    forward = []
+    for slip in sorted({r["risk"]["slippage_bps"] for r in runs}):
+        candidates = [r for r in runs if r["risk"]["slippage_bps"] == slip]
+        for i in range(1, len(candidates[0]["windows"])):
+            selected = max(
+                candidates,
+                key=lambda x: x["windows"][i - 1]["metrics"]["total_return_pct"],
+            )
+            train, test = selected["windows"][i - 1 : i + 1]
+            forward.append(
+                {
+                    "slippage": slip,
+                    "strategy": selected["strategy"],
+                    "trained_through": train["end"],
+                    "test_from": test["start"],
+                    "test_through": test["end"],
+                    "test_return_pct": test["metrics"]["total_return_pct"],
+                }
+            )
     prices = [data[t][q.benchmark]["close"] for t in times if q.benchmark in data[t]]
     body = {
         "dataset": "Historical catalog · simulated fills",
@@ -269,6 +306,7 @@ def study(request: Request, q: Study):
         "query": q.model_dump(mode="json"),
         "benchmark_pct": 100 * (prices[-1] / prices[0] - 1) if prices else None,
         "runs": runs,
+        "walk_forward": forward,
         "bars": [dict(b, symbol=s) for t in times for s, b in data[t].items()],
     }
     return {

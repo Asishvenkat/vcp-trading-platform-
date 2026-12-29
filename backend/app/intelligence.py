@@ -227,7 +227,7 @@ def decide(
         }[mode]
         if mode == "Paper" and auto:
             risk = risk_limits(w.config.risk, rules)
-            if w.account.halted or d.get("halt"):
+            if w.account.halted or (not synthetic and d.get("halt")):
                 r["outcome"] = "Emergency halt"
             elif r["direction"] != "BUY":
                 r["outcome"] = "Long-only simulation"
@@ -292,6 +292,7 @@ def decide(
                             position["signal"] = key
                         notify(d, "Opened", r["symbol"])
                     if not synthetic:
+                        engine.mark_equity(account, tick["time"])
                         d["account"] = account.model_dump(mode="json")
             if r["outcome"] != "Paper opened":
                 notify(d, "Risk", r["outcome"])

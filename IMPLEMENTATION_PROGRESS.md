@@ -28,3 +28,5 @@ Phase 7 · Integrate watchlists and account controls with portfolio attribution 
 Phase 8 · Provide owner-scoped exports, health widgets and scheduled alert summaries. 8 passed, 1 warning in 5.54s
 
 Phase 9 · Harden dependencies, bound research work and prepare restartable VPS operations. 18 passed, 1 warning in 14.63s
+
+Phase 10 · Completed local regression and documented scope. Ruff, pip check, ESLint, TypeScript and production build passed. 155 Python, 10 Vitest and eight browser tests passed. Dependency rechecks reported no known advisories. Docker image, Compose service health, authenticated smoke tests, PostgreSQL upgrade and rollback, backup and restore passed. See FINAL_IMPLEMENTATION_REPORT.md for exact scope. Next priorities are credentialed provider verification, current calendar review, long-run load testing, retention and pagination, and the remaining UI and simulation limitations listed there. No production deployment.

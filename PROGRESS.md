@@ -29,3 +29,7 @@
 ## Telegram signal intelligence
 
 Extended the VCP paper branch with operator-scoped source management, signal validation, paper routing, analytics, journal and alerts. See [implementation report](SIGNAL_REPORT.md) for test results and external verification limits. Live execution remains unavailable.
+
+## Platform completion branch
+
+Added Research Studio, indicator groups, historical studies, virtual ticket controls, watchlists, archive analysis, reporting, service health and a reviewer-facing architecture view. [Implementation progress](IMPLEMENTATION_PROGRESS.md) records phase commits. [Final report](FINAL_IMPLEMENTATION_REPORT.md) describes acceptance limits and checks.

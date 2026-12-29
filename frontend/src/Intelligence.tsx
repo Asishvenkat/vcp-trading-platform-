@@ -196,7 +196,9 @@ function Feed({ data, save, journal }: { data: Data; save: Save; journal: boolea
             : k === 'to'
               ? r.time.slice(0, 10) <= v
               : k === 'strategy'
-                ? (r.source === 'VCP' || r.source === 'Manual' ? r.source : 'Telegram') === v
+                ? (r.source.startsWith('Strategy ') || r.source === 'VCP' || r.source === 'Manual'
+                    ? r.source
+                    : 'Telegram') === v
                 : r[k as 'source' | 'status' | 'mode'] === v),
     ),
   )
@@ -223,7 +225,12 @@ function Feed({ data, save, journal }: { data: Data; save: Save; journal: boolea
       <div className="signalbar">
         {Object.entries({
           source: [...new Set(data.rows.map((r) => r.source))],
-          strategy: ['Telegram', 'VCP', 'Manual'],
+          strategy: [
+            'Telegram',
+            'VCP',
+            'Manual',
+            ...Object.keys(data.sources).filter((x) => x.startsWith('Strategy ')),
+          ],
           status: ['Review', 'Rejected', 'Qualified'],
           mode: modes,
           stock: [],

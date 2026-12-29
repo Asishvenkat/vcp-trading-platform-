@@ -1,5 +1,7 @@
 # Boundaries and remaining work
 
+> Historical baseline. For current scope see [the platform report](FINAL_IMPLEMENTATION_REPORT.md).
+
 ## Deliberate safety boundaries
 
 - The only order destination is the paper ledger. FYERS history, authentication and market data are isolated. There is no live toggle. A future real-money project would need separate explicit authorization, registered static IP and compliance checks, valid authentication, protective-order verification, risk validation and reconciliation with a broker. None of that is enabled here.

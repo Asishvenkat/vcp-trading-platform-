@@ -9,14 +9,15 @@ from pydantic import Field
 from sqlalchemy import select
 
 from .calendar_nse import IST
-from .db import Candle
+from .db import Candle, Experiment
 from .intelligence import transaction
-from .lab import Strict, router, save
+from .lab import Strict, router
 from .recommendations import extract
 from .scanner import scan
 
 
 class Archive(Strict):
+    chat_id: int = Field(gt=0)
     source: str
     start: date
     end: date
@@ -25,7 +26,7 @@ class Archive(Strict):
 
 def analyze(db, signal, when, end, cfg):
     s = signal["symbol"]
-    if signal["review"] or not signal["stop"]:
+    if signal["review"] or not signal["stop"] or min(signal["entry"], default=0) <= 0:
         return {"outcome": "Review"}
     past = list(
         db.scalars(
@@ -61,6 +62,21 @@ def analyze(db, signal, when, end, cfg):
         if "fill" not in info:
             info["outcome"] = "No entry"
             if not lo <= b["open"] <= hi:
+                if b["high"] < lo or b["low"] > hi:
+                    continue
+                # An intrabar touch has unknown ordering. Never credit a same-bar target.
+                info.update(
+                    fill=hi if sign == 1 else lo, opened=bar.stamp, outcome="Open"
+                )
+                if (b["low" if sign == 1 else "high"] - signal["stop"]) * sign <= 0:
+                    return {
+                        **info,
+                        "outcome": "Stop",
+                        "exit": bar.stamp,
+                        "gross_pct": round(
+                            sign * (signal["stop"] / info["fill"] - 1) * 100, 3
+                        ),
+                    }
                 continue
             info.update(fill=b["open"], opened=bar.stamp, outcome="Open")
         for level, price in [
@@ -84,6 +100,8 @@ def analyze(db, signal, when, end, cfg):
 @router.post("/archive")
 def archive(request: Request, q: Archive):
     state = request.app.state
+    if q.source not in {f"-{q.chat_id}", f"-100{q.chat_id}"}:
+        raise ValueError("Archive source mismatch")
     if q.start > q.end or q.end > datetime.now(IST).date():
         raise ValueError("Invalid historical range")
     with transaction(state) as (db, h, w):
@@ -128,15 +146,65 @@ def archive(request: Request, q: Archive):
                     }
                 )
             versions.append(digest)
-    stats = defaultdict(int)
-    for r in rows:
-        stats[r["outcome"]] += 1
-        stats[str(r.get("vcp")) + " " + r["outcome"]] += 1
-    body = {
-        "source": q.source,
-        "dataset": "Telegram archive · simulated gross outcomes",
-        "duplicates": duplicates,
-        "stats": dict(stats),
-        "rows": rows,
-    }
-    return {"id": save(state, "Archive", body), **body}
+        stats = defaultdict(int)
+        for r in rows:
+            stats[r["outcome"]] += 1
+            stats[str(r.get("vcp")) + " " + r["outcome"]] += 1
+        body = {
+            "source": q.source,
+            "dataset": "Telegram archive · simulated gross outcomes",
+            "duplicates": duplicates,
+            "stats": dict(stats),
+            "rows": rows,
+        }
+        report = Experiment(
+            owner=h.owner,
+            kind="Archive",
+            stamp=datetime.now(IST).isoformat(),
+            body=body,
+        )
+        db.add(report)
+        db.flush()
+        return {"id": report.id, **body}
+
+
+@router.get("/reliability")
+def reliability(request: Request):
+    with transaction(request.app.state, readonly=True) as (db, h, _):
+        results = defaultdict(
+            lambda: {
+                "calls": 0,
+                "closed": 0,
+                "targets": 0,
+                "gross": 0.0,
+                "vcp": 0,
+                "non_vcp": 0,
+            }
+        )
+        for report in db.scalars(
+            select(Experiment).where(
+                Experiment.owner == h.owner, Experiment.kind == "Archive"
+            )
+        ):
+            for r in report.body["rows"]:
+                item = results[r["source"]]
+                item["calls"] += 1
+                if "gross_pct" in r:
+                    item["closed"] += 1
+                    item["targets"] += int(r["outcome"] == "Target")
+                    item["gross"] += r["gross_pct"]
+                    if r.get("vcp") is not None:
+                        item["vcp" if r["vcp"] else "non_vcp"] += r["gross_pct"]
+        return {
+            "rows": [
+                {
+                    "source": k,
+                    **v,
+                    "target_rate_pct": 100 * v["targets"] / v["closed"]
+                    if v["closed"]
+                    else None,
+                    "average_pct": v["gross"] / v["closed"] if v["closed"] else None,
+                }
+                for k, v in results.items()
+            ]
+        }
