@@ -8,7 +8,8 @@ confirmation. All other indicators are trailing or use the previous close.
 import itertools
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import Self
 
 import numpy as np
@@ -89,6 +90,15 @@ def _ratios(values: np.ndarray, days: int, previous: int) -> list[float]:
         recent[days:], baseline[:-days], out=result[days:], where=baseline[:-days] > 0
     )
     return result.tolist()
+
+
+@dataclass(slots=True)
+class _Evaluation:
+    """Hold compact summaries until the cross-sectional ranking step."""
+
+    row: dict
+    momentum: float | None
+    base_score: float | None
 
 
 class _Series:
@@ -183,7 +193,7 @@ class _Series:
                 )
         return contractions, first
 
-    def describe(self, i: int, cfg: ScannerConfig, rs: float) -> dict:
+    def describe(self, i: int, cfg: ScannerConfig) -> _Evaluation:
         bar = self.bars[i]
         price = self.close[i]
         ma50, ma150, ma200 = self.ma50[i], self.ma150[i], self.ma200[i]
@@ -229,8 +239,6 @@ class _Series:
                 failures.append("50, 150 and 200 DMAs are out of order")
             if not rising:
                 failures.append("200 DMA is not rising")
-        if rs <= cfg.min_rs:
-            failures.append(f"RS {rs:g} must exceed {cfg.min_rs:g}")
         if off_high > cfg.max_off_high_pct:
             failures.append(f"{off_high:.1f}% below the 52-week high")
         if not liquid:
@@ -248,7 +256,6 @@ class _Series:
                 5 * rising,
                 5 * liquid,
                 5 * (off_high <= cfg.max_off_high_pct),
-                15 * rs / 100,
                 (min(20, len(legs) * 6) if not invalid else 0),
                 10 * dry,
                 10 * tight,
@@ -284,14 +291,14 @@ class _Series:
                 f"{abs(distance):.2f}% {'above' if distance < 0 else 'below'} pivot",
             ]
         baseline = self.mean_volume[i - 1] if i else 0
-        return {
+        row = {
             "symbol": self.symbol,
             "time": bar["time"],
             "price": price,
             "change": round(100 * (price / self.close[i - 1] - 1), 2) if i else 0,
             "status": status,
-            "score": round(score) if available else 0,
-            "rs": rs,
+            "score": 0,
+            "rs": 0,
             "pivot": pivot,
             "distance": round(distance, 2),
             "atr": round(self.atr[i], 2),
@@ -311,23 +318,45 @@ class _Series:
             "high52": high,
         }
 
+        return _Evaluation(
+            row, self.momentum(i) if i >= 63 else None, score if available else None
+        )
 
-def _describe(rows: list[tuple[_Series, int]], config: ScannerConfig) -> list[dict]:
-    values = [series.momentum(i) for series, i in rows]
-    ranked = sorted(values)
+
+def _rank(evaluations: list[_Evaluation], config: ScannerConfig) -> list[dict]:
+    ranked = sorted(ev.momentum for ev in evaluations if ev.momentum is not None)
     result = []
-    for (series, i), value in zip(rows, values, strict=True):
-        rs = round(100 * bisect_right(ranked, value) / len(rows), 1) if i >= 63 else 0
-        result.append(series.describe(i, config, rs))
+    for ev in evaluations:
+        row = ev.row
+        rs = (
+            round(100 * bisect_right(ranked, ev.momentum) / len(ranked), 1)
+            if ev.momentum is not None
+            else 0
+        )
+        row["rs"] = rs
+        row["score"] = (
+            round(ev.base_score + 15 * rs / 100) if ev.base_score is not None else 0
+        )
+        if rs <= config.min_rs:
+            failures = row["reasons"] if row["status"] == "Rejected" else []
+            failures.append(f"RS {rs:g} must exceed {config.min_rs:g}")
+            row.update(status="Rejected", reasons=failures)
+        result.append(row)
     return sorted(result, key=lambda row: (-row["score"], -row["rs"], row["symbol"]))
 
 
 def scan(history: dict[str, list[dict]], config: ScannerConfig) -> list[dict]:
     """Rank latest observations in a supplied, chronologically sorted universe."""
-    latest = max((b[-1]["time"] for b in history.values() if b), default="")
-    rows = []
+    return scan_stream(history.items(), config)
+
+
+def scan_stream(
+    history: Iterable[tuple[str, list[dict]]], config: ScannerConfig
+) -> list[dict]:
+    """Process one symbol's price history at a time, retaining only its summary."""
+    evaluations = []
     rejected = []
-    for symbol, bars in history.items():
+    for symbol, bars in history:
         if not bars:
             empty = dict.fromkeys(
                 (
@@ -365,17 +394,21 @@ def scan(history: dict[str, list[dict]], config: ScannerConfig) -> list[dict]:
             )
             continue
         series = _Series(symbol, bars, config.swing_window)
-        if bars[-1]["time"] != latest:
-            row = series.describe(len(bars) - 1, config, 0)
-            row.update(
+        evaluations.append(series.describe(len(bars) - 1, config))
+
+    latest = max((ev.row["time"] for ev in evaluations), default="")
+    current = []
+    for ev in evaluations:
+        if ev.row["time"] != latest:
+            ev.row.update(
                 status="Rejected",
                 score=0,
                 reasons=[f"Missing latest session ({latest})"],
             )
-            rejected.append(row)
+            rejected.append(ev.row)
         else:
-            rows.append((series, len(bars) - 1))
-    return _describe(rows, config) + rejected
+            current.append(ev)
+    return _rank(current, config) + rejected
 
 
 def timeline(
@@ -396,4 +429,7 @@ def timeline(
             if (start is None or day >= start) and (end is None or day <= end):
                 by_day[day].append((series, i))
     for day in sorted(by_day):
-        yield day, _describe(by_day[day], config)
+        yield (
+            day,
+            _rank([series.describe(i, config) for series, i in by_day[day]], config),
+        )
