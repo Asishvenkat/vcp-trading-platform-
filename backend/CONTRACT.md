@@ -1,13 +1,38 @@
-Market implements (app.market):
-- Bar = plain dict {time: str ISO YYYY-MM-DD daily or YYYY-MM-DDTHH:MM for intraday in IST (time marks CLOSE), open, high, low, close, volume, rvol:float same-time relative volume, spread:float percentage}. Symbol keys plain names RELIANCE etc.
-- DEMO_DATE: str, NAMES: dict[str,str] (symbol to company), SECTORS: dict[str,str], demo() -> tuple[dict[str,list[Bar]],dict[str,list[Bar]]] = history before DEMO_DATE, day's replay. No mutation of returned history by consumers. replay cursor 0 = 9:15 before first bar, 1=9:20 ...
-- app.calendar_nse.is_session(day: datetime.date) -> bool
-- app.scanner.ScannerConfig pydantic model; scan(history: dict[str,list[Bar]], config: ScannerConfig) -> list[dict]. Every result with keys symbol, price, change (%), status (exact 'Rejected', 'Developing VCP', 'Valid VCP', 'Near breakout', 'Breakout detected', 'Invalidated pattern'), score, rs, pivot (float, 0 if none), distance (% positive below), atr, swing_low, traded_value (rupees), contractions: list[{start:date str,end:date str,depth:number in %}], reasons: list[str], ma50, ma150, ma200, rvol, volume, plus optional extras. Zero if insufficient, never NaN.
-- app.signals.EntryConfig pydantic model, field mode: Literal['advance','realtime','close'] default realtime, buffer_pct, min_rvol, max_distance_pct, etc. evaluate(setup:dict, bar:Bar, config:EntryConfig, *, session_open:float, closed:bool=True) -> dict {triggered:bool, reason:str, entry:float, ...}. Use daily bar as proxy in backtests. Stateless. Engine handles duplicates etc. Coordinate with engine directly.
-Engine implements (app.engine):
-- RiskConfig pydantic incl capital:float default 1000000. Account pydantic (JSON serializable) with positions, orders, trades, signals, events, equity_curve, cash, halted, auto (bool default true). collections are lists newest FIRST except chronological equity_curve. All IDs deterministic within account. new_account(risk:RiskConfig) -> Account
-- process(account: Account, bars:dict[str,Bar], setups:dict[str,dict], risk:RiskConfig, entry:EntryConfig, *, allowed:set[str]|None=None) -> None mutates, manages exits and triggers signals, auto trades eligible when account.auto. allowed is None for all, set to limit auto entries. No timezone calls, use bar times. If possible include session_open on bars supplied to evaluate, or remember in Account.
-- order(account, symbol:str, side:'BUY'|'SELL', qty:int|None, bar:Bar, setup:dict, risk:RiskConfig, *, limit:float|None=None) -> dict (order in journal or ValueError). supports manual stock buys even if not VCP, risk checked. 
-- summary(account,risk) -> dict with cash, equity, realized, unrealized, day_pnl, exposure, ... ; app.analytics.metrics(account, risk)->dict incl all stats.
-- app.backtest.run(history, scanner: ScannerConfig, entry: EntryConfig, risk: RiskConfig, start:str, end:str, symbols:list[str], *, split:str|None=None) -> dict. frontend will issue multiple runs for comparisons. Efficient, cache common scans. Use strategy from market.
-Percent config fields in percentage points e.g. 1 = 1%. Provide schemas to root early to integrate UI. Talk to each other to fine-tune contract.
+# Service contracts
+
+Use `/docs` on the local FastAPI server for request schemas. The React types in `frontend/src/types.ts` and `ledger.ts` describe the main responses. All non-public requests require the session cookie. All writes require `X-Pivot: app` and an allowed same origin.
+
+## API
+
+| Operation | Purpose |
+| --- | --- |
+| GET /api/health | Verify database connectivity and confirm paper mode |
+| GET /api/auth | Inspect demo and session status |
+| POST /api/auth/login | Authenticate with demo flag or operator credentials |
+| POST /api/auth/logout | Revoke the current session |
+| GET /api/state | Fetch the current desk revision, stocks, ledger, metrics, controls and logs |
+| WS /api/stream | Receive quotes and revision notices for the simulated session |
+| GET /api/stocks/{symbol} | Read prior daily history and observed intraday candles |
+| POST /api/scan | Recompute setups from the prior completed sessions |
+| POST /api/watch/{symbol} | Toggle watchlist membership |
+| POST /api/replay | Play, pause, step, change speed, start empty or restore sample |
+| POST /api/controls | Set automatic entries or emergency halt |
+| POST /api/orders/preview | Estimate execution against a detached account |
+| POST /api/orders | Place a paper order with an idempotency key |
+| POST /api/reconcile | Reconstruct inventory and balances from recorded fills |
+| POST /api/trades/{trade_id} | Save a trade note |
+| POST /api/read | Mark in-app notifications as read |
+| GET /api/schema | Get field descriptions, default values, bounds and choices |
+| POST /api/config | Validate and save scanner, entry and risk settings |
+| POST /api/schedule | Set maintenance times in IST |
+| POST /api/backtest | Run a date and symbol subset with optional holdout |
+
+See [catalog](../CATALOG.md) and [broker](../BROKERS.md) for the remaining data APIs.
+
+## Internal contracts
+
+- `market.demo()` returns two read-only symbol maps containing daily rows and five-minute rows in ascending order. Time is an ISO date or a local IST interval close. A cursor of zero is 09:15 and exposes no intraday liquidity. The first completed bar is at 09:20.
+- A bar contains time, open, high, low, close, volume, rvol and spread. Synthetic path metadata is consumed only by the fill simulator. Relative volume is a multiple. Spreads and percentage settings use percentage points. Costs use basis points. Money uses Indian rupees.
+- `scanner.scan` returns one explanation per symbol. A setup can be rejected, developing, valid, near a breakout, broken out or invalidated. `signals.evaluate` consumes one observed quote, the known session open and the prior setup. It has no side effects.
+- `engine.process` advances a single account with a time-aligned set of bars. The engine manages exits, cooldowns, deduplication and order outcomes. Every position is long and holds whole shares. Orders, trades and events are newest first. Equity marks are chronological.
+- `backtest.run` creates fresh accounts, reconstructs historical intraday paths, runs the shared engine and returns metrics, orders, signals, a journal, open positions and disclosures. Multiple runs compare strategies without sharing money.
