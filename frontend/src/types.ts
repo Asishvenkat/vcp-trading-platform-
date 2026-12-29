@@ -1,3 +1,4 @@
+import type {Ledger} from './ledger'
 export interface Bar {
   time: string
   open: number
@@ -40,6 +41,11 @@ export interface Analysis {
   intraday: Bar[]
 }
 export interface Signal {
+  id:string
+  pivot:number
+  entry:number
+  mode:string
+  expires:string
   symbol:string
   time:string
   price:number
@@ -47,7 +53,7 @@ export interface Signal {
   status:string
   reason:string
 }
-export interface Snapshot {
+export interface Snapshot extends Ledger {
   user: string
   date: string
   time: string
