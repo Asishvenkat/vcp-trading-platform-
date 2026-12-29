@@ -1,0 +1,3 @@
+# Optional read-only binary quote socket. REST history uses base dependencies.
+-r requirements.txt
+fyers-apiv3==3.3.0

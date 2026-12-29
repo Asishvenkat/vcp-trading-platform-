@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Local-only demo. Reuse installed dependencies and the latest client build.
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ ! -x backend/.venv/bin/python ]]; then
+  python3 -m venv backend/.venv
+fi
+(
+  cd backend
+  if [[ ! -f .venv/.installed || requirements.txt -nt .venv/.installed || dev.txt -nt .venv/.installed ]]; then
+    .venv/bin/python -m pip install -r dev.txt
+    touch .venv/.installed
+  fi
+  .venv/bin/alembic upgrade head
+)
+(
+  cd frontend
+  if [[ ! -x node_modules/.bin/vite || package-lock.json -nt node_modules/.package-lock.json ]]; then
+    npm ci --no-fund --no-audit
+  fi
+  if [[ ! -f dist/index.html || -n "$(find src public index.html vite.config.ts package-lock.json -newer dist/index.html -print -quit)" ]]; then
+    npm run build
+  fi
+)
+cd backend
+exec .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "${PORT:-3000}" --no-access-log

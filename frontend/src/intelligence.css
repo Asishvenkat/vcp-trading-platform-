@@ -1,0 +1,78 @@
+.intel {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.intel .panel {
+  overflow: auto;
+  padding: 18px;
+}
+.intel small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.signalbar,
+.intel label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.signalbar {
+  margin: 10px 0;
+}
+.signalbar label {
+  text-transform: capitalize;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.signalbar input[name] {
+  flex: 1;
+  min-width: 160px;
+}
+.rulegrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin: 18px 0;
+}
+.rulegrid label {
+  margin-bottom: 6px;
+}
+.rulegrid input:not([type='checkbox']),
+.rulegrid select {
+  width: 100%;
+}
+.intel input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+}
+.intel progress {
+  flex: 1;
+  accent-color: var(--brand);
+}
+.signal-json {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+}
+.signal-checks {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 20px;
+}
+.signal-checks > div {
+  display: grid;
+  grid-template-columns: 42px 1fr 2fr;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
