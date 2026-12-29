@@ -8,7 +8,7 @@ import './markets.css'
 export function Markets(props: MarketsProps) {
   const { page, symbol } = props
   return <div className="mk">
-    {page === 'analysis' && <AnalysisPage key={symbol} {...props}/>}
+    {page === 'analysis' && (symbol ? <AnalysisPage key={symbol + props.data.date} {...props}/> : <p className="panel mk-blank">No stocks in this feed.</p>)}
     {page === 'market' && <Market {...props}/>}
     {page === 'signals' && <Signals {...props}/>}
     {page === 'monitor' && <Monitor {...props}/>}

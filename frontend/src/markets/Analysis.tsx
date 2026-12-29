@@ -41,10 +41,10 @@ function Contractions({ stock }: { stock: Stock }) {
 
 export function AnalysisPage({ data, symbol, navigate, trade, watch }: MarketsProps) {
   const query = useQuery({
-    queryKey: ['stock', symbol, data.date, data.cursor, data.last_scan],
+    queryKey: ['stock', data.mode, symbol, data.date, data.cursor, data.last_scan, data.mode === 'live' ? data.revision : 0],
     queryFn: ({ signal }) => api<Analysis>('/stocks/' + encodeURIComponent(symbol), { signal }),
     placeholderData: keepPreviousData,
-    gcTime: 60_000, retry: 1,
+    gcTime: data.mode === 'live' ? 0 : 60_000, retry: 1,
   })
   if (query.isPending) return <p role="status" className="panel mk-blank">Loading {symbol} candles…</p>
   if (query.isError) return <div role="alert" className="panel mk-blank">

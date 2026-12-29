@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
@@ -26,10 +26,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from redis.exceptions import RedisError
 from sqlalchemy import text
 
-from . import auth, backtest, brokers, catalog, engine, jobs
+from . import auth, backtest, brokers, catalog, engine, feed, jobs
+from .calendar_nse import IST
 from .config import Settings
 from .db import Desk, Store
-from .desk import SCHEDULE, Strategy, Workspace, bars_count, initial
+from .desk import SCHEDULE, Strategy, Workspace, initial
 from .market import NAMES, demo
 
 
@@ -60,7 +61,14 @@ class Note(Strict):
     notes: str = Field(max_length=1000)
 
 
+class FeedRequest(Strict):
+    mode: Literal["demo", "live", "replay"]
+    symbols: list[str] = Field(default_factory=list, max_length=20)
+    session: date | None = Field(None, alias="date")
+
+
 class Research(Strict):
+    source: Literal["demo", "fyers"] = "demo"
     start: date
     end: date
     split: date | None = None
@@ -68,9 +76,9 @@ class Research(Strict):
     config: Strategy
 
 
-def check_symbol(symbol):
-    if symbol not in NAMES:
-        raise HTTPException(404, "Unknown demo stock")
+def check_symbol(symbol, universe=NAMES):
+    if symbol not in universe:
+        raise HTTPException(404, "Unknown stock for this feed")
 
 
 def same_host(request):
@@ -101,10 +109,13 @@ def create_app(settings: Settings | None = None):
                 app.state.queue = await create_pool(connection)
             except (OSError, RedisError):
                 jobs.logger.warning("Redis unavailable. Using local scheduling.")
+        app.state.feed = feed.Feed(app.state)
+        app.state.feed.restart(row.body.get("mode") == "live")
         task = asyncio.create_task(jobs.loop(app.state))
         try:
             yield
         finally:
+            app.state.feed.restart(False)
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
@@ -157,7 +168,25 @@ def create_app(settings: Settings | None = None):
     def health():
         with store.engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        return {"status": "ok", "execution": "paper", "market": "synthetic"}
+        mode = store.read().body.get("mode", "demo")
+        return {
+            "status": "ok",
+            "execution": "paper",
+            "market": "synthetic" if mode == "demo" else "fyers-" + mode,
+        }
+
+    @router.post("/feed")
+    def select_feed(data: FeedRequest):
+        today = datetime.now(IST).date()
+        if data.mode == "replay" and (not data.session or data.session >= today):
+            raise ValueError("Select a completed historical day")
+        feed.switch(
+            app.state,
+            data.mode,
+            data.symbols,
+            today if data.mode == "live" else data.session,
+        )
+        return {"mode": data.mode}
 
     @router.get("/state")
     def state():
@@ -180,9 +209,9 @@ def create_app(settings: Settings | None = None):
 
     @router.get("/stocks/{symbol}")
     def stock(symbol: str):
-        check_symbol(symbol)
-        history, tape = demo()
         w = Workspace.model_validate(store.read().body)
+        check_symbol(symbol, w.history)
+        history, tape = w.history, w.prices
         return {
             "stock": w.stock(symbol),
             "history": history[symbol],
@@ -191,8 +220,8 @@ def create_app(settings: Settings | None = None):
 
     @router.post("/watch/{symbol}")
     def watch(symbol: str):
-        check_symbol(symbol)
         with jobs.change(store, settings) as w:
+            check_symbol(symbol, w.history)
             if symbol in w.watchlist:
                 w.watchlist.remove(symbol)
             else:
@@ -208,17 +237,19 @@ def create_app(settings: Settings | None = None):
     @router.post("/replay")
     def replay(data: Playback):
         with jobs.change(store, settings) as w:
+            if w.mode == "live" or (w.mode == "replay" and data.action == "sample"):
+                raise ValueError("Switch data sources in Broker settings first")
             if data.speed:
                 w.speed = data.speed
             if data.action in ("sample", "empty"):
                 w.reset(data.action)
             elif data.action == "step":
-                if w.cursor == bars_count():
+                if w.cursor == w.length:
                     raise ValueError("Session complete. Reset to run again.")
                 w.playing = False
                 w.advance(data.count)
             elif data.action in ("play", "pause"):
-                if data.action == "play" and w.cursor == bars_count():
+                if data.action == "play" and w.cursor == w.length:
                     raise ValueError("Session complete. Reset to run again.")
                 w.playing = data.action == "play"
                 w.log("replay", "Started replay" if w.playing else "Paused replay")
@@ -238,12 +269,28 @@ def create_app(settings: Settings | None = None):
         return {"auto": w.account.auto, "halted": w.account.halted}
 
     def fill(w: Workspace, data: Ticket):
+        check_symbol(data.symbol, w.history)
+        if w.mode == "live" and (
+            not w.tape[data.symbol]
+            or w.feed_status != "FYERS connected"
+            or not feed.fresh(w.current(data.symbol)["time"], datetime.now(IST))
+            or w.current(data.symbol)["spread"] >= 99
+        ):
+            raise ValueError("Wait for a fresh NSE quote during market hours")
+        quote = w.current(data.symbol)
+        if w.mode == "live":
+            quote = {
+                **quote,
+                "time": datetime.now(IST)
+                .replace(tzinfo=None)
+                .isoformat(timespec="seconds"),
+            }
         return brokers.PaperTradingBroker().place_order(
             w.account,
             data.symbol,
             data.side,
             data.qty,
-            w.current(data.symbol),
+            quote,
             w.setups[data.symbol],
             w.config.risk,
             limit=data.limit,
@@ -253,7 +300,6 @@ def create_app(settings: Settings | None = None):
     @router.post("/orders/preview")
     def preview(data: Ticket):
         """Apply identical checks to a detached ledger. No persisted side effects."""
-        check_symbol(data.symbol)
         w = Workspace.model_validate(store.read().body)
         result = fill(w, data)
         held = next(
@@ -263,7 +309,6 @@ def create_app(settings: Settings | None = None):
 
     @router.post("/orders")
     def order(data: Ticket):
-        check_symbol(data.symbol)
         with jobs.change(store, settings) as w:
             before = len(w.account.events)
             result = fill(w, data)
@@ -332,16 +377,23 @@ def create_app(settings: Settings | None = None):
 
     @router.post("/backtest")
     def research(data: Research):
-        for s in data.symbols:
-            check_symbol(s)
+        tapes = None
+        if data.source == "fyers":
+            history, tapes = feed.dataset(settings, data.symbols, data.start, data.end)
+            feed.delivery_defaults(data.config.risk)
+        else:
+            for s in data.symbols:
+                check_symbol(s)
+            history = demo()[0]
         result = backtest.run(
-            demo()[0],
+            history,
             data.config.scanner,
             data.config.entry,
             data.config.risk,
             data.start.isoformat(),
             data.end.isoformat(),
-            list(dict.fromkeys(data.symbols)),
+            list(history) if tapes is not None else list(dict.fromkeys(data.symbols)),
+            tapes=tapes,
             split=data.split.isoformat() if data.split else None,
         )
         with jobs.change(store, settings) as w:
@@ -374,7 +426,7 @@ def create_app(settings: Settings | None = None):
                         {
                             "revision": last,
                             "time": w.now,
-                            "quotes": {s: w.current(s)["close"] for s in NAMES},
+                            "quotes": {s: w.current(s)["close"] for s in w.history},
                         }
                     )
                 try:

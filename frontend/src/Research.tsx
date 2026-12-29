@@ -4,8 +4,9 @@ import { FlaskConical } from 'lucide-react'
 import { post } from './api'
 import { Button, color, money, num, pct, type Props } from './ui'
 import { EquityChart } from './Overview'
-import { Journal } from './Trading'
+import { CostDetails, Journal } from './Trading'
 import type { Research as Result, Metrics } from './ledger'
+import { daysBefore, initialSymbols, parseSymbols, todayIST } from './feed'
 import { entryModes } from './markets/stocks'
 
 function Outcomes({ m }: { m: Metrics }) {
@@ -59,17 +60,27 @@ function Report({ m }: { m: Metrics }) {
 export default function Research({ page, data }: Props & { page: string }) {
   const compare = page === 'comparison'
   const [universe, set] = useState('all')
-  const [chosen, choose] = useState(['RELIANCE', 'HDFCBANK', 'INFY'])
+  const demo = data.demo_universe
+  const watched = data.watchlist.filter((symbol) => demo.includes(symbol))
+  const [chosen, choose] = useState(() => (watched.length ? watched : demo).slice(0, 3))
+  const [source, setSource] = useState<'demo' | 'fyers'>('demo')
+  const [symbolsText, setSymbolsText] = useState(() => initialSymbols(data))
+  const fyers = source === 'fyers'
+  const today = todayIST()
   const [index, pick] = useState(0)
   const run = useMutation({
     mutationFn: async (values: Record<string, string>) => {
       const { start, end, split, mode, stop_mode, capital, stop_pct, slippage_bps } = values
-      const symbols =
-        universe === 'all'
-          ? data.stocks.map((s) => s.symbol)
+      const symbols = fyers
+        ? parseSymbols(symbolsText)
+        : universe === 'all'
+          ? demo
           : universe === 'watch'
-            ? data.watchlist
+            ? watched
             : chosen
+      if (fyers && (end < start || start < daysBefore(end, 89))) {
+        throw Error('Choose an ordered FYERS date range of up to 90 calendar days.')
+      }
       if (!symbols.length) throw Error('Select at least one stock.')
       const results = []
       for (const name of compare ? Object.keys(entryModes) : [mode]) {
@@ -85,6 +96,7 @@ export default function Research({ page, data }: Props & { page: string }) {
           },
         }
         const stats = await post<Result>('/backtest', {
+          source,
           start,
           end,
           symbols,
@@ -115,9 +127,15 @@ export default function Research({ page, data }: Props & { page: string }) {
       {page === 'analytics' ? (
         <>
           <p className="muted">
-            Paper ledger including example trades, mark-to-market gains and estimated costs.
+            Paper ledger including {data.mode === 'demo' && 'sample trades, '}mark-to-market gains and
+            estimated costs.
           </p>
           <Report m={data.metrics} />
+          {data.summary.costs && (
+            <section className="panel pad">
+              <CostDetails costs={data.summary.costs} total={data.summary.fees} />
+            </section>
+          )}
         </>
       ) : (
         <>
@@ -126,7 +144,21 @@ export default function Research({ page, data }: Props & { page: string }) {
               <FlaskConical />
               {compare ? 'Compare all three entry rules' : 'Historical simulation'}
             </h2>
-            <div className="fields">
+            <div className="fields" key={source}>
+              <label>
+                Historical data
+                <select
+                  value={source}
+                  disabled={run.isPending}
+                  onChange={(e) => {
+                    run.reset()
+                    setSource(e.target.value as typeof source)
+                  }}
+                >
+                  <option value="demo">Demo · Synthetic NSE data</option>
+                  <option value="fyers">FYERS · Historical data</option>
+                </select>
+              </label>
               {['start', 'end', 'split'].map((name, i) => (
                 <label key={name}>
                   {['From', 'Through', 'Holdout from (optional)'][i]}
@@ -134,20 +166,28 @@ export default function Research({ page, data }: Props & { page: string }) {
                     type="date"
                     required={i !== 2}
                     name={name}
-                    min={data.range.start}
-                    max={data.range.end}
-                    defaultValue={['2025-01-01', data.range.end, ''][i]}
+                    min={fyers ? undefined : data.range.start}
+                    max={fyers ? today : data.range.end}
+                    defaultValue={
+                      fyers
+                        ? [daysBefore(today, 30), daysBefore(today, 1), ''][i]
+                        : ['2025-01-01', data.range.end, ''][i]
+                    }
                   />
                 </label>
               ))}
-              <label>
-                Universe
-                <select value={universe} onChange={(e) => set(e.target.value)}>
-                  <option value="all">All demo stocks</option>
-                  <option value="watch">Watchlist</option>
-                  <option value="custom">Choose stocks</option>
-                </select>
-              </label>
+              {!fyers && (
+                <label>
+                  Universe
+                  <select value={universe} onChange={(e) => set(e.target.value)}>
+                    <option value="all">All demo stocks</option>
+                    <option value="watch" disabled={!watched.length}>
+                      Watchlist · {watched.length} demo stocks
+                    </option>
+                    <option value="custom">Choose stocks</option>
+                  </select>
+                </label>
+              )}
               {!compare && (
                 <label>
                   Entry strategy
@@ -162,7 +202,7 @@ export default function Research({ page, data }: Props & { page: string }) {
               )}
               <label>
                 Stop method
-                <select name="stop_mode" defaultValue={String(risk.stop_mode)}>
+                <select name="stop_mode" defaultValue={fyers ? 'fixed' : String(risk.stop_mode)}>
                   <option value="fixed">Fixed percentage</option>
                   <option value="atr">ATR</option>
                   <option value="swing">Swing low</option>
@@ -177,34 +217,45 @@ export default function Research({ page, data }: Props & { page: string }) {
                     name={k}
                     min={0}
                     step="any"
-                    defaultValue={Number(risk[k])}
+                    defaultValue={fyers && k === 'stop_pct' ? 0.5 : Number(risk[k])}
                   />
                 </label>
               ))}
             </div>
-            {universe === 'custom' && (
+            {fyers && (
+              <label>
+                NSE symbols (1–20, comma separated)
+                <input
+                  required
+                  value={symbolsText}
+                  onChange={(e) => setSymbolsText(e.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+            )}
+            {!fyers && universe === 'custom' && (
               <div className="row wrap">
-                {data.stocks.map((s) => (
-                  <label className="form-check" key={s.symbol}>
+                {demo.map((symbol) => (
+                  <label className="form-check" key={symbol}>
                     <input
                       type="checkbox"
-                      checked={chosen.includes(s.symbol)}
+                      checked={chosen.includes(symbol)}
                       onChange={(e) =>
                         choose(
-                          e.target.checked
-                            ? [...chosen, s.symbol]
-                            : chosen.filter((v) => v !== s.symbol),
+                          e.target.checked ? [...chosen, symbol] : chosen.filter((v) => v !== symbol),
                         )
                       }
                     />
-                    {s.symbol}
+                    {symbol}
                   </label>
                 ))}
               </div>
             )}
             <p className="muted text-xs">
-              Uses saved scanner, sizing and cost settings on synthetic prices. The fixed universe may
-              introduce survivorship bias. Results do not predict future returns.
+              {fyers
+                ? 'Use up to 90 calendar days of FYERS data for simulated trades. Connect FYERS in broker settings.'
+                : 'Uses saved scanner, sizing and cost settings on synthetic prices.'}{' '}
+              The fixed universe may introduce survivorship bias. Results do not predict future returns.
             </p>
             <div>
               <Button disabled={run.isPending}>
@@ -248,10 +299,16 @@ export default function Research({ page, data }: Props & { page: string }) {
           {active && (
             <>
               <h2>
+                {fyers && 'FYERS · '}
                 {active.title} · {active.stats.start} to {active.stats.end}
               </h2>
               <p className="muted text-xs">{active.stats.disclosure}</p>
               <Report m={active.stats} />
+              {active.stats.summary?.costs && (
+                <section className="panel pad">
+                  <CostDetails costs={active.stats.summary.costs} total={active.stats.summary.fees} />
+                </section>
+              )}
               {active.stats.in_sample && (
                 <section className="panel pad stack">
                   <h2>In sample</h2>

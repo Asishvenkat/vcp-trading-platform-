@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from http.client import HTTPException
@@ -14,10 +15,12 @@ from redis.exceptions import RedisError
 from .calendar_nse import IST, is_open, sessions
 from .config import Settings
 from .db import Store
-from .desk import Workspace, bars_count
+from .desk import Workspace
 from .market import demo
 
 logger = logging.getLogger("pivotflow")
+# A slow notification endpoint must never hold up live paper exits.
+_delivery = ThreadPoolExecutor(max_workers=1, thread_name_prefix="paper-alerts")
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -69,7 +72,7 @@ def change(store, settings):
                 n for n in reversed(state.notifications) if int(n["id"][1:]) > previous
             ]
     if outgoing:
-        deliver(settings, outgoing)
+        _delivery.submit(deliver, settings, outgoing)
 
 
 def due(now: datetime, ws: Workspace):
@@ -115,6 +118,13 @@ def scheduled(store, settings, now: datetime):
                 )
             elif job == "history":
                 # Demo source is immutable. Rehydrate the closed-session cache.
+                if ws.mode != "demo":
+                    ws.log(
+                        "schedule",
+                        "FYERS history refreshes before the next live session",
+                    )
+                    ws.completed[job] = now.isoformat(timespec="minutes")
+                    continue
                 demo.cache_clear()
                 history, _ = demo()
                 message = f"Reloaded {len(history)} daily histories"
@@ -150,7 +160,7 @@ def scheduled(store, settings, now: datetime):
 
 def advance(store, settings):
     with change(store, settings) as ws:
-        if ws.playing and ws.cursor < bars_count():
+        if ws.mode != "live" and ws.playing and ws.cursor < ws.length:
             ws.advance(ws.speed)
 
 

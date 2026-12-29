@@ -11,9 +11,9 @@ function Execution({ data, navigate }: MarketsProps) {
   const { mode, start_time, end_time } = data.config.entry
   return <section className="panel mk-execution">
     <div className="mk-flex">
-      <Radio size={18} className={data.playing ? 'positive' : 'muted'}/>
+      <Radio size={18} className={data.playing || data.mode === 'live' ? 'positive' : 'muted'}/>
       <b>{data.time} IST</b>
-      <span className="muted">{data.cursor === data.length ? 'Replay complete' : data.playing ? 'Replaying' : 'Paused'}</span>
+      <span className="muted">{data.mode === 'live' ? 'FYERS' : data.cursor === data.length ? 'Replay complete' : data.playing ? 'Replaying' : 'Paused'}</span>
     </div>
     <div>{entryModes[String(mode)]} <span className="muted">· {start_time}–{end_time}</span></div>
     <button className="mk-link" onClick={() => navigate('paper')}>
@@ -156,7 +156,7 @@ export function Signals(props: MarketsProps) {
       {!visible.length && <div className="mk-blank">
         {data.signals.length
           ? <>No signals match these filters.<button className="btn" onClick={() => { setSearch(''); setStatus('') }}>Clear filters</button></>
-          : <>No breakouts yet. Advance the replay to evaluate setups.
+          : <>No breakouts yet. {data.mode !== 'live' && 'Advance the replay to evaluate setups.'}
             <button className="btn" onClick={() => navigate('monitor')}>Open monitor</button></>}
       </div>}
       <div className="mk-foot">

@@ -188,7 +188,7 @@ export function PriceChart(props: ChartProps) {
     {latest && <Readout bar={selected ?? latest}/>}
     <div className="mk-plot">
       <div ref={host} className="mk-chart-host" />
-      {!latest && <p className="mk-blank">No candles yet. Advance the replay to see intraday prices.</p>}
+      {!latest && <p className="mk-blank">No candles for this interval yet.</p>}
     </div>
     <div className="mk-indicators">
       {indicators.filter(i => range !== '5m' || i === 'Levels' || i === 'Volume').map(item =>

@@ -2,9 +2,40 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, ShieldAlert } from 'lucide-react'
 import { post } from './api'
-import type { Order, Position, Trade } from './ledger'
+import type { Costs, Order, Position, Trade } from './ledger'
 import { Badge, Button, color, Empty, Modal, money, signed, stamp, type Props } from './ui'
 import { Positions, Stats } from './Overview'
+
+const charges: Record<keyof Costs, string> = {
+  brokerage: 'Brokerage',
+  stt: 'STT',
+  exchange: 'Exchange',
+  sebi: 'SEBI',
+  stamp: 'Stamp duty',
+  gst: 'GST',
+  dp: 'DP',
+  other: 'Other',
+  slippage: 'Slippage',
+  spread: 'Spread',
+}
+
+export function CostDetails({ costs, total }: { costs?: Costs; total: number }) {
+  if (!costs) return null
+  return (
+    <details className="small-text">
+      <summary className="link">Cost breakdown · {money(total)} fees</summary>
+      <div className="facts mt-3">
+        {(Object.keys(charges) as (keyof Costs)[]).map((key) => (
+          <div key={key}>
+            {charges[key]}
+            <b>{money(costs[key] ?? 0)}</b>
+          </div>
+        ))}
+      </div>
+      <p className="muted mt-2">Fill prices include spread and slippage. Fees are charged separately.</p>
+    </details>
+  )
+}
 
 export function OrderTicket({
   data,
@@ -29,16 +60,25 @@ export function OrderTicket({
     limit: limit ? Number(limit) : null,
     client_id: key,
   }
+  const s = data.stocks.find((s) => s.symbol === symbol)
   const preview = useQuery({
-    queryKey: ['preview', data.revision, ticket],
+    queryKey: ['preview', data.mode, data.date, data.revision, ticket],
     queryFn: () =>
       post<{ order: Order; position: Position | null; cash: number }>('/orders/preview', ticket),
-    enabled: !result && data.cursor > 0,
+    enabled: !!s && !result && data.cursor > 0,
     retry: false,
     gcTime: 5000,
   })
   const estimate = preview.data
-  const s = data.stocks.find((s) => s.symbol === symbol)!
+  const unavailable = data.mode === 'live' && (preview.isError || data.feed_status !== 'FYERS connected')
+  if (!s && !result)
+    return (
+      <Modal title="Paper order" onClose={onClose}>
+        <p>{symbol} is unavailable in the current feed.</p>
+        <Button onClick={onClose}>Close</Button>
+      </Modal>
+    )
+  const latest = result && (data.orders.find((o) => o.id === result.id) ?? result)
   const held = data.positions.find((p) => p.symbol === symbol)
   async function send(e: FormEvent) {
     e.preventDefault()
@@ -55,23 +95,26 @@ export function OrderTicket({
   }
   return (
     <Modal title="Paper order" onClose={onClose}>
-      {result ? (
+      {latest ? (
         <>
-          <h2 className={result.filled ? 'positive' : 'negative'}>
-            {result.status} · {result.symbol}
+          <h2
+            className={latest.filled ? 'positive' : latest.status === 'Pending' ? 'muted' : 'negative'}
+          >
+            {latest.status} · {latest.symbol}
           </h2>
           <p>
-            {result.filled
-              ? result.side +
+            {latest.filled
+              ? latest.side +
                 ' ' +
-                result.filled +
+                latest.filled +
                 ' at ' +
-                money(result.price) +
+                money(latest.price) +
                 ' · ' +
-                money(result.fees) +
+                money(latest.fees) +
                 ' fees'
-              : result.reason}
+              : latest.reason}
           </p>
+          {latest.filled > 0 && <CostDetails costs={latest.costs} total={latest.fees} />}
           <Button
             onClick={() => {
               onClose()
@@ -105,7 +148,7 @@ export function OrderTicket({
           <div className="row spaced">
             <span className="row">
               <Badge symbol={symbol} />
-              {money(s.price)}
+              {s && s.price > 0 ? money(s.price) : 'Awaiting quote'}
             </span>
             <span className="muted">{held?.qty ?? 0} held</span>
           </div>
@@ -161,7 +204,7 @@ export function OrderTicket({
                   </div>
                 </>
               ) : (
-                <p className="negative">
+                <p className={estimate.order.status === 'Pending' ? 'muted' : 'negative'}>
                   Expected {estimate.order.status.toLowerCase()} order · {estimate.order.reason}
                 </p>
               )}
@@ -169,12 +212,20 @@ export function OrderTicket({
           )}
           {preview.error && <p className="negative">{preview.error.message}</p>}
           <p className="muted small-text">
-            Simulated immediate-or-cancel order at the current replay quote. Risk checks, fees and
-            slippage apply. Stops can fill below the trigger.
+            Paper execution on {data.mode === 'live' ? 'FYERS quotes' : 'replay prices'}.
+            {Number(data.config.risk.execution_delay_ms) > 0 &&
+              ' Orders wait for the first quote after the configured delay.'}{' '}
+            Fees and slippage apply. Stops can fill below the trigger.
           </p>
-          {!data.cursor && <p className="warning">Step the replay once to see available liquidity.</p>}
+          {!data.cursor && (
+            <p className="warning">
+              {data.mode === 'live'
+                ? 'Waiting for a fresh quote.'
+                : 'Step the replay once to see available liquidity.'}
+            </p>
+          )}
           {message && <p className="negative">{message}</p>}
-          <Button disabled={pending || !data.cursor || (side === 'BUY' && data.halted)}>
+          <Button disabled={pending || !s || !data.cursor || unavailable || (side === 'BUY' && data.halted)}>
             {side === 'BUY' ? 'Place paper buy' : 'Place paper sell'}
           </Button>
         </form>
@@ -344,16 +395,19 @@ export default function Trading(props: Props & { page: string }) {
                 </div>
               ))}
             </div>
-            <p className="muted small-text">
-              The sample includes historical rotation trades and overnight holdings. Reset to an empty
-              account to isolate VCP execution.
-            </p>
+            <CostDetails costs={s.costs} total={s.fees} />
+            {data.mode === 'demo' && (
+              <p className="muted small-text">
+                The sample includes historical rotation trades and overnight holdings. Reset to an empty
+                account to isolate VCP execution.
+              </p>
+            )}
           </section>
           <section className="panel pad row spaced wrap">
             <div>
               <h2>Automatic paper entries</h2>
               <p className="muted small-text mt-1">
-                Trade eligible signals across the demo universe. Stops remain active in manual mode.
+                Trade eligible signals across the active universe. Stops remain active in manual mode.
               </p>
             </div>
             <Button
@@ -416,9 +470,29 @@ export default function Trading(props: Props & { page: string }) {
                         {o.filled} / {o.qty || 'Auto'}
                       </td>
                       <td>{o.price ? money(o.price) : '—'}</td>
-                      <td>{money(o.fees)}</td>
                       <td>
-                        <span className={'chip ' + (o.filled ? 'positive' : 'negative')}>
+                        {o.filled && o.costs ? (
+                          <details>
+                            <summary className="link">{money(o.fees)}</summary>
+                            {o.delay_ms !== undefined && <div>Delay {o.delay_ms} ms</div>}
+                            {o.quote !== undefined && <div>Quote {money(o.quote)}</div>}
+                            {(Object.keys(charges) as (keyof Costs)[]).map((key) => (
+                              <div key={key}>
+                                {charges[key]} {money(o.costs?.[key] ?? 0)}
+                              </div>
+                            ))}
+                          </details>
+                        ) : (
+                          money(o.fees)
+                        )}
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            'chip ' +
+                            (o.filled ? 'positive' : o.status === 'Pending' ? 'muted' : 'negative')
+                          }
+                        >
                           {o.status}
                         </span>
                       </td>
