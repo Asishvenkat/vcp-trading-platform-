@@ -102,3 +102,12 @@ class Record(Base):
     key: Mapped[str] = mapped_column(String(200))
     source: Mapped[str] = mapped_column(String(64), index=True)
     data: Mapped[dict] = mapped_column(JSON)
+
+
+class Experiment(Base):
+    __tablename__ = "experiment"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(ForeignKey("signal_hub.owner"), index=True)
+    kind: Mapped[str] = mapped_column(String(24), index=True)
+    stamp: Mapped[str] = mapped_column(String(40))
+    body: Mapped[dict] = mapped_column(JSON)

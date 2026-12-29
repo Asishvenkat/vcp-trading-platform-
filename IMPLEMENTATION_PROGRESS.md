@@ -12,3 +12,5 @@ Base feature/telegram-signals at 0eaa9f9. Preserve the single-operator trust bou
 8. Add notifications, reporting and dashboard controls.
 9. Check security, performance, Docker and operations.
 10. Document architecture and run full regression.
+
+Phase 2 · Connect FYERS history to validated catalog and persist research snapshots. 14 passed, 1 warning in 5.38s

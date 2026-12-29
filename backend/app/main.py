@@ -391,6 +391,9 @@ def create_app(settings: Settings | None = None):
     from .intelligence import router as intelligence_router
 
     router.include_router(intelligence_router)
+    from .lab import router as lab_router
+
+    router.include_router(lab_router)
     app.include_router(router)
     app.include_router(catalog.router, dependencies=[Depends(auth.require)])
     app.include_router(brokers.router, dependencies=[Depends(auth.require)])
