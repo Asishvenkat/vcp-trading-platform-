@@ -1,4 +1,5 @@
 import time
+from types import SimpleNamespace
 
 import pytest
 from alembic import command
@@ -6,10 +7,9 @@ from alembic.config import Config
 from pydantic import ValidationError
 from sqlalchemy import inspect
 
+from app.auth import Login, digest, hasher, identity, signed_in
 from app.config import Settings
 from app.db import Desk, Store
-from app.auth import digest, identity, Login, signed_in, hasher
-from types import SimpleNamespace
 
 
 def test_migrate_and_rollback(tmp_path, monkeypatch):
@@ -21,10 +21,9 @@ def test_migrate_and_rollback(tmp_path, monkeypatch):
     store = Store(url)
     with store.transaction() as s:
         s.add(Desk(id=1, revision=0, body={}))
-    with pytest.raises(RuntimeError):
-        with store.edit() as row:
-            row.body = {"wrong": 1}
-            raise RuntimeError
+    with pytest.raises(RuntimeError), store.edit() as row:
+        row.body = {"wrong": 1}
+        raise RuntimeError
     assert store.read().body == {}
     with store.edit() as row:
         row.body = {"cursor": 2}

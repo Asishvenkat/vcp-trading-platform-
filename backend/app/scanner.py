@@ -288,7 +288,7 @@ class _Series:
             reasons = [
                 f"{len(legs)} tightening pullbacks after a {uptrend:.1f}% rally",
                 f"Recent volume {vol_ratio:.2f}× and true range {range_ratio:.2f}× prior levels",
-                f"{abs(distance):.2f}% {'above' if distance < 0 else 'below'} pivot",
+                f"Prior close {abs(distance):.2f}% {'above' if distance < 0 else 'below'} pivot",
             ]
         baseline = self.mean_volume[i - 1] if i else 0
         row = {

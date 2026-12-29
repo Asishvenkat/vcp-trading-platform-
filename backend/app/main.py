@@ -23,9 +23,10 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from redis.exceptions import RedisError
 from sqlalchemy import text
 
-from . import auth, backtest, catalog, engine, jobs
+from . import auth, backtest, brokers, catalog, engine, jobs
 from .config import Settings
 from .db import Desk, Store
 from .desk import SCHEDULE, Strategy, Workspace, bars_count, initial
@@ -98,7 +99,7 @@ def create_app(settings: Settings | None = None):
             connection.conn_retries = 1
             try:
                 app.state.queue = await create_pool(connection)
-            except (OSError, ConnectionError, TimeoutError):
+            except (OSError, RedisError):
                 jobs.logger.warning("Redis unavailable. Using local scheduling.")
         task = asyncio.create_task(jobs.loop(app.state))
         try:
@@ -241,7 +242,7 @@ def create_app(settings: Settings | None = None):
         check_symbol(data.symbol)
         with jobs.change(store, settings) as w:
             before = len(w.account.events)
-            result = engine.order(
+            result = brokers.PaperTradingBroker().place_order(
                 w.account,
                 data.symbol,
                 data.side,
@@ -373,6 +374,8 @@ def create_app(settings: Settings | None = None):
 
     app.include_router(router)
     app.include_router(catalog.router, dependencies=[Depends(auth.require)])
+    app.include_router(brokers.router, dependencies=[Depends(auth.require)])
+    app.include_router(brokers.ws_router)
     static = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if static.is_dir():
         app.mount("/", StaticFiles(directory=static, html=True))

@@ -14,3 +14,8 @@
 - Authenticated API is running locally with SQLite. Initial dashboard uses historical example orders and two observed breakout entries, with space for manual trading.
 - All five API journey tests passed, including replay through 15:30, target, stop and partial-profit fills, concurrent order retries, halt and exit, note persistence, schedule idempotence, origin protection and WebSocket authentication.
 - Demo and imported market data are separate. The replay clock advances only on request. Background maintenance uses the real IST calendar.
+
+## Dashboard and browser integration
+- Built the SPA and verified the single-command demo on 127.0.0.1:3000. Reviewed the dashboard, stock analysis, scanner and narrow mobile captures in docs.
+- The first integrated run passed all six browser tests across two suites. The desk suite covered order entry, duplicate rejection, exit, journal, reconciliation, sign-in, risk settings, replay, halt, backtesting, holdout, strategy comparison and mobile routing. The market suite covered analysis overlays and CSV data flows.
+- Cross-review found two execution edge cases. Added regressions for earlier intrabar highs and for fees reducing post-fill equity. Reviewed background failure isolation, secret handling and broker boundaries.

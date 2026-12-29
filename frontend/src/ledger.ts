@@ -14,8 +14,9 @@ export interface Mark {time:string; equity:number; drawdown_pct:number}
 export interface Metrics {
   total_return_pct:number; cagr_pct:number|null; win_rate_pct:number; max_drawdown_pct:number; profit_factor:number|null; sharpe:number|null; avg_profit:number; avg_loss:number; expectancy:number; risk_reward:number|null; consecutive_losses:number; trades:number; monthly_returns:{month:string, return_pct:number}[]; equity_curve:Mark[]
 }
-export interface Research extends Omit<Metrics,'trades'> {
-  trades:Trade[]; summary:Summary; out_of_sample:Metrics|null; disclosure:string
+export interface Research extends Metrics {
+  in_sample:Metrics|null; start:string; end:string
+  journal:Trade[]; summary:Summary; out_of_sample:Metrics|null; disclosure:string
 }
 export interface Notice {id:string; time:string; kind:string; message:string; symbol?:string}
 export interface Ledger {
