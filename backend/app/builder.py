@@ -97,7 +97,7 @@ def library(request: Request):
     with transaction(request.app.state) as (_, h, _w):
         return {
             k: h.data.get(k, {})
-            for k in ("strategies", "versions", "lists", "schedules")
+            for k in ("strategies", "versions", "lists", "schedules", "thresholds")
         }
 
 

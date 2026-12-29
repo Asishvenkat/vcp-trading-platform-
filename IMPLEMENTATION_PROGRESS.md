@@ -22,3 +22,5 @@ Phase 4 · Run and archive next-bar catalog studies and bounded historical repla
 Phase 5 · Add versioned strategy groups, multi-frame indicator screening and visual research studio. 5 passed, 1 warning in 8.31s
 
 Phase 6 · Isolate Telegram archives, schedule strategy signals and reject both live preferences. 20 passed, 1 warning in 12.04s
+
+Phase 7 · Integrate watchlists and account controls with portfolio attribution and research. 7 passed, 1 warning in 5.46s

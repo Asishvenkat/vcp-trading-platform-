@@ -121,3 +121,12 @@ def test_archive_isolated(client):
     )
     assert client.post("/api/lab/archive", json=data).json()["duplicates"] == 1
     assert not client.get("/api/intelligence").json()["rows"]
+
+
+def test_named_list(client):
+    seed(client)
+    response = client.post(
+        "/api/lab/lists", json={"name": "Core", "symbols": ["infy", "INFY"]}
+    )
+    assert response.json()["rows"][0]["close"] == 106
+    assert client.get("/api/lab/library").json()["lists"]["Core"] == ["INFY"]

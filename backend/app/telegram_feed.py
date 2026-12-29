@@ -190,13 +190,14 @@ async def periodic(state, fn, seconds):
 
 
 async def run(state):
-    from .lab import settle
+    from .lab import settle, watch_prices
     from .research_jobs import research
 
     if state.settings.enable_scheduler:
         await asyncio.gather(
             periodic(state, settle, 5),
             periodic(state, research, 60),
+            periodic(state, watch_prices, 60),
             monitor(state),
             periodic(state, mark, 15),
             periodic(state, send, 2),

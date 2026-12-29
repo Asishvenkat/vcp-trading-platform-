@@ -1,3 +1,4 @@
+import Operations from './Operations'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { api, post } from './api'
@@ -108,6 +109,7 @@ export default function Lab() {
         strategies: Record<string, Definition>
         versions: Record<string, Definition[]>
         lists: Record<string, string[]>
+        thresholds: Record<string, Record<string, number>>
       }>('/lab/library'),
   })
   const history = useQuery({
@@ -400,6 +402,14 @@ export default function Lab() {
           </label>
         </div>
       </div>
+      <Operations
+        symbols={split(symbols)}
+        choose={stocks}
+        run={run}
+        strategy={strategies}
+        lists={lib.data?.lists || {}}
+        thresholds={lib.data?.thresholds || {}}
+      />
       <Chart result={output} />
       <details className="panel" open>
         <summary>Results · simulated</summary>

@@ -248,6 +248,7 @@ def portfolio(request: Request):
         a = ledger(h.data, w.config.risk)
         return {
             "simulation": True,
+            **breakdown(a),
             "tickets": list(h.data.get("tickets", {}).values()),
             "paused": h.data.get("halt", False),
             "summary": engine.summary(a, w.config.risk),
@@ -279,3 +280,104 @@ def control(request: Request, action: Literal["pause", "resume", "reset"]):
         else:
             h.data["halt"] = action == "pause"
         audit(h.data, "Paper " + action)
+
+
+class ListEdit(Strict):
+    name: str = Field(min_length=1, max_length=50)
+    symbols: list[str] = Field(max_length=40)
+    above: dict[str, float] = Field(default_factory=dict)
+
+
+@router.post("/lists")
+def lists(request: Request, q: ListEdit):
+    from .db import Candle
+    from .studies import features
+
+    with transaction(request.app.state) as (db, h, _):
+        d = h.data
+        symbols = list(dict.fromkeys(map(ticker, q.symbols)))
+        d.setdefault("lists", {})[q.name] = symbols
+        d.setdefault("thresholds", {})[q.name] = {
+            s: p for s, p in q.above.items() if s in symbols
+        }
+        rows = []
+        for s in symbols:
+            bars = list(
+                db.scalars(
+                    select(Candle)
+                    .where(Candle.symbol == s, Candle.resolution == "1d")
+                    .order_by(Candle.stamp.desc())
+                    .limit(60)
+                )
+            )
+            last = (
+                features([{"time": b.stamp, **b.data} for b in reversed(bars)])[-1]
+                if bars
+                else {}
+            )
+            rows.append({"symbol": s, "above": q.above.get(s), **last})
+        audit(d, "Watchlist " + q.name)
+        return {"rows": rows, "dataset": "Historical catalog"}
+
+
+def watch_prices(state):
+    from .calendar_nse import is_open
+    from .recommendations import snapshot
+
+    if not is_open(clock()):
+        return
+    with transaction(state) as (_, h, _w):
+        thresholds = h.data.get("thresholds", {})
+    for name, items in thresholds.items():
+        for symbol, above in items.items():
+            m = snapshot(state.settings, symbol, None, False)
+            now = clock()
+            if (
+                not m
+                or not 0
+                <= (now - datetime.fromisoformat(m["time"])).total_seconds()
+                <= 60
+            ):
+                continue
+            with transaction(state) as (_, h, _w):
+                seen = h.data.setdefault("crossed", {})
+                key = f"{name}/{symbol}"
+                if m["price"] >= above and not seen.get(key):
+                    notify(h.data, "Watchlist", f"{name} {symbol} ≥ ₹{above}")
+                seen[key] = m["price"] >= above
+
+
+def breakdown(a):
+    from collections import defaultdict
+
+    periods = {k: {} for k in ("day", "week", "month", "year")}
+    last = a.capital
+    for p in a.equity_curve:
+        day = date.fromisoformat(p["time"][:10])
+        for bucket, key in zip(
+            periods.values(),
+            (str(day), day.strftime("%G-W%V"), str(day)[:7], str(day.year)),
+        ):
+            bucket[key] = round(bucket.get(key, 0) + p["equity"] - last, 2)
+        last = p["equity"]
+    by_id = {o["id"]: o["source"] for o in a.orders}
+    pnl = defaultdict(float)
+    allocations = {k: defaultdict(float) for k in ("source", "sector", "stock")}
+    for p in a.positions:
+        for key, item in zip(
+            allocations,
+            (by_id[p["id"]], a.sectors.get(p["symbol"], "Unclassified"), p["symbol"]),
+        ):
+            allocations[key][item] += p["qty"] * p["price"]
+    for t in a.trades:
+        pnl[by_id[t["position_id"]]] += t["pnl"]
+    return {
+        "period_pnl": periods,
+        "allocation": allocations,
+        "attribution": pnl,
+        "largest_weight_pct": 100
+        * max(allocations["stock"].values(), default=0)
+        / max(0.01, engine._equity(a)),
+        "best": max(a.trades, key=lambda t: t["pnl"], default=None),
+        "worst": min(a.trades, key=lambda t: t["pnl"], default=None),
+    }
