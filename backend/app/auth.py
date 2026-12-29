@@ -3,7 +3,7 @@
 import hashlib
 import secrets
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from threading import Lock
 
 from argon2 import PasswordHasher
@@ -61,19 +61,30 @@ def require(request: Request):
 
 
 class Attempts:
+    MAX_CLIENTS = 4096
+
     def __init__(self):
-        self.requests = defaultdict(deque)
+        self.requests = OrderedDict()
         self.lock = Lock()
 
     def check(self, key):
         with self.lock:
             now = time.monotonic()
-            recent = self.requests[key]
-            while recent and recent[0] < now - 60:
+            cutoff = now - 60
+            # Ordered by last accepted attempt, so expired clients form a prefix.
+            while self.requests and next(iter(self.requests.values()))[-1] <= cutoff:
+                self.requests.popitem(last=False)
+            recent = self.requests.get(key)
+            if recent is None:
+                if len(self.requests) >= self.MAX_CLIENTS:
+                    raise HTTPException(429, "Wait a minute before signing in again")
+                recent = self.requests[key] = deque()
+            while recent and recent[0] <= cutoff:
                 recent.popleft()
             if len(recent) >= 10:
                 raise HTTPException(429, "Wait a minute before signing in again")
             recent.append(now)
+            self.requests.move_to_end(key)
 
 
 @router.get("")
@@ -134,5 +145,10 @@ def logout(request: Request, response: Response):
         db.execute(
             delete(Login).where(Login.digest == digest(request.cookies.get(COOKIE, "")))
         )
-    response.delete_cookie(COOKIE)
+    response.delete_cookie(
+        COOKIE,
+        secure=request.app.state.settings.secure_cookie,
+        httponly=True,
+        samesite="strict",
+    )
     return {"authenticated": False}

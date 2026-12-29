@@ -17,6 +17,26 @@ def read(client):
     return resp.json()
 
 
+def test_login_throttle_expires_inactive_clients(monkeypatch):
+    attempts = auth.Attempts()
+    attempts.MAX_CLIENTS = 2
+    now = 0
+    monkeypatch.setattr(auth.time, "monotonic", lambda: now)
+    attempts.check("active")
+    attempts.check("idle")
+    now = 1
+    for _ in range(9):
+        attempts.check("active")
+    for key in ("active", "new"):
+        with pytest.raises(auth.HTTPException) as error:
+            attempts.check(key)
+        assert error.value.status_code == 429
+    now = 60
+    attempts.check("new")
+    attempts.check("active")
+    assert set(attempts.requests) == {"active", "new"}
+
+
 def test_session_protection(settings):
     settings.password_hash = auth.SecretStr(auth.hasher.hash("local-test"))
     with TestClient(create_app(settings)) as c:
@@ -47,7 +67,9 @@ def test_session_protection(settings):
         with c.websocket_connect("/api/stream") as socket:
             snapshot = socket.receive_json()
             assert len(snapshot["quotes"]) == 60
-        c.post("/api/auth/logout")
+        logout = c.post("/api/auth/logout")
+        assert "HttpOnly" in logout.headers["set-cookie"]
+        assert "SameSite=strict" in logout.headers["set-cookie"]
         assert c.get("/api/state").status_code == 401
 
 
