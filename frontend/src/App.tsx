@@ -1,3 +1,5 @@
+import { Status } from './Reports'
+const Reports = lazy(() => import('./Reports'))
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { create } from 'zustand'
@@ -55,6 +57,7 @@ const intelligencePages = ['sources', 'live', 'rules', 'performance', 'execution
 const Markets = lazy(() => import('./markets'))
 const Research = lazy(() => import('./Research'))
 const pages: Record<string, [string, typeof Star]> = {
+  reports: ['Reports and health', Activity],
   lab: ['Research Studio', FlaskConical],
   sources: ['Telegram Sources', Radio],
   live: ['Live Signals', Zap],
@@ -92,7 +95,7 @@ const groups: [string, string[]][] = [
   ['Signal Intelligence', ['sources', 'live', 'rules', 'performance']],
   ['Trading and Research', ['paper', 'orders', 'positions', 'history', 'journal', 'replay']],
   ['Strategy', ['lab', 'strategy', 'backtest', 'analytics', 'risk']],
-  ['Configuration', ['execution', 'alerts', 'broker']],
+  ['Configuration', ['execution', 'alerts', 'reports', 'broker']],
 ]
 const marketPages = ['market', 'scanner', 'watchlist', 'monitor', 'signals', 'analysis']
 const tradingPages = ['orders', 'positions', 'holdings', 'paper', 'history']
@@ -581,9 +584,12 @@ function Desk({ logout }: { logout: () => void }) {
           <Suspense fallback={<Loading />}>
             {page === 'dashboard' ? (
               <>
+                <Status compact />
                 <Intelligence page="summary" />
                 <Overview {...props} />
               </>
+            ) : page === 'reports' ? (
+              <Reports />
             ) : page === 'lab' ? (
               <Lab />
             ) : intelligencePages.includes(page) ? (

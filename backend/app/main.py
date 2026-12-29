@@ -1,6 +1,7 @@
 """Same-origin API and static client. There is no network execution endpoint."""
 
 import asyncio
+import time
 from contextlib import asynccontextmanager, suppress
 from datetime import date
 from pathlib import Path
@@ -116,6 +117,8 @@ def create_app(settings: Settings | None = None):
 
     app = FastAPI(title="PivotFlow • simulation", lifespan=lifespan)
     app.state.settings = settings
+    app.state.started = time.monotonic()
+    app.state.heartbeat = {}
     app.state.store = store
     app.state.attempts = auth.Attempts()
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=3)
@@ -393,6 +396,7 @@ def create_app(settings: Settings | None = None):
     router.include_router(intelligence_router)
     from . import (
         archive,  # noqa: F401
+        reporting,  # noqa: F401
         research_jobs,  # noqa: F401
         studies,  # noqa: F401
     )

@@ -115,6 +115,10 @@ def notify(d, event, text):
                 "message": f"{event} · {text}",
                 "time": clock().isoformat(),
                 "attempts": 0,
+                "read": False,
+                "severity": "Warning"
+                if event in ("Risk", "Unavailable", "Disconnected", "Error")
+                else "Info",
                 "next": 0,
                 "status": "Pending",
             },
@@ -444,8 +448,26 @@ def mark(state):
     now = clock()
     with transaction(state) as (db, h, w):
         d = h.data
-        if now.hour >= 16 and d.get("summary") != str(now.date()):
+        if now.strftime("%H:%M") >= d.get("preferences", {}).get(
+            "summary_time", "16:00"
+        ) and d.get("summary") != str(now.date()):
             d["summary"] = str(now.date())
+            from .lab import breakdown, ledger
+
+            periods = breakdown(ledger(d, w.config.risk))["period_pnl"]
+            for label, period, pattern in [
+                ("Weekly", "week", "%G-W%V"),
+                ("Monthly", "month", "%Y-%m"),
+            ]:
+                current = now.strftime(pattern)
+                previous = d.get(label)
+                if previous and previous != current:
+                    notify(
+                        d,
+                        label,
+                        f"{previous} simulated ₹{periods[period].get(previous, 0)}",
+                    )
+                d[label] = current
             trades = [
                 t
                 for t in d.get("account", {}).get("trades", [])

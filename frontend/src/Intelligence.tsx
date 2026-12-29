@@ -32,6 +32,7 @@ type Row = {
   exits: { pnl: number }[]
   notes: string
   deleted: boolean
+  expired?: boolean
   edited: boolean
 }
 type Data = {
@@ -43,7 +44,15 @@ type Data = {
   schema: Record<string, { title: string; anyOf: { type: string }[] }>
   events: string[]
   options: string[]
-  outbox: { id: string; message: string; status: string; attempts: number; time: string }[]
+  outbox: {
+    read?: boolean
+    severity?: string
+    id: string
+    message: string
+    status: string
+    attempts: number
+    time: string
+  }[]
   analytics: Record<string, Record<string, number | null>>
   positions: { symbol: string; qty: number; entry: number; stop: number; target: number }[]
   audit: { time: string; message: string }[]
@@ -286,7 +295,7 @@ function Feed({ data, save, journal }: { data: Data; save: Save; journal: boolea
                   </td>
                   <td>{r.confidence}%</td>
                   <td>
-                    {r.status}
+                    {r.status} {r.expired ? ' · Expired' : ''}
                     <small>{r.failed.join(', ')}</small>
                   </td>
                   <td>
@@ -352,7 +361,8 @@ export default function Intelligence({ page }: { page: string }) {
   })
   const [id, choose] = useState('Global')
   const mutation = useMutation({
-    mutationFn: ([path, value]: [string, unknown]) => post('/intelligence' + path, value),
+    mutationFn: ([path, value]: [string, unknown]) =>
+      post(path === '/read' ? '/lab/read' : '/intelligence' + path, value),
     onSuccess: () => query.refetch(),
   })
   const save: Save = (path, value) => mutation.mutate([path, value])
@@ -522,10 +532,12 @@ export default function Intelligence({ page }: { page: string }) {
             ))}
           </div>
           <h3>Delivery history</h3>
+          <Button onClick={() => save('/read', {})}>Mark all read</Button>
           {!d.outbox.length && <Empty>No alerts yet</Empty>}
           {d.outbox.map((x) => (
             <div key={x.id}>
-              {stamp(x.time)} · {x.message} · {x.status} ({x.attempts})
+              {x.read ? '' : '● '}
+              {x.severity} · {stamp(x.time)} · {x.message} · {x.status} ({x.attempts})
             </div>
           ))}
           <details>

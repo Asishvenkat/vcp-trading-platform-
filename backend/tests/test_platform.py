@@ -130,3 +130,14 @@ def test_named_list(client):
     )
     assert response.json()["rows"][0]["close"] == 106
     assert client.get("/api/lab/library").json()["lists"]["Core"] == ["INFY"]
+
+
+def test_exports(client):
+    from app.reporting import cell
+
+    assert cell(" =1").startswith("'")
+    for fmt, marker in [("xlsx", b"PK"), ("pdf", b"%PDF"), ("csv", b"\xef\xbb\xbf")]:
+        assert client.get("/api/lab/export/portfolio?fmt=" + fmt).content.startswith(
+            marker
+        )
+    assert client.get("/api/lab/health").json()["database"] == "Connected"

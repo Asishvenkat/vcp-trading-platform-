@@ -24,3 +24,5 @@ Phase 5 · Add versioned strategy groups, multi-frame indicator screening and vi
 Phase 6 · Isolate Telegram archives, schedule strategy signals and reject both live preferences. 20 passed, 1 warning in 12.04s
 
 Phase 7 · Integrate watchlists and account controls with portfolio attribution and research. 7 passed, 1 warning in 5.46s
+
+Phase 8 · Provide owner-scoped exports, health widgets and scheduled alert summaries. 8 passed, 1 warning in 5.54s

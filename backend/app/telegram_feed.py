@@ -182,9 +182,11 @@ async def periodic(state, fn, seconds):
     while True:
         try:
             await asyncio.to_thread(fn, state)
+            state.heartbeat[fn.__name__] = datetime.now(IST).isoformat()
         except Exception:  # noqa: BLE001
             log.error('{"event":"signal_job_failed"}')
             with transaction(state) as (_, h, _w):
+                h.data["failures"] = h.data.get("failures", 0) + 1
                 notify(h.data, "Error", fn.__name__)
         await asyncio.sleep(seconds)
 
