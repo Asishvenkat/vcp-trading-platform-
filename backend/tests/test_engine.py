@@ -18,7 +18,14 @@ from app.engine import (
 )
 from app.signals import EntryConfig
 
-ZERO_COSTS = {"brokerage_bps": 0, "expenses_bps": 0, "slippage_bps": 0}
+# These baseline scenarios exercise the original two-percent demo stop.
+ZERO_COSTS = {
+    "brokerage_bps": 0,
+    "expenses_bps": 0,
+    "slippage_bps": 0,
+    "stop_pct": 2,
+    "cost_model": "flat",
+}
 RISK = RiskConfig(**ZERO_COSTS)
 ENTRY = EntryConfig()
 SETUP = {"price": 100, "pivot": 100, "status": "Near breakout", "score": 90}
@@ -149,7 +156,7 @@ def test_risk_sizing_accounts_for_two_sided_costs():
     a = new_account(risk)
     assert "Risk budget" in buy(a, risk, qty=501)["reason"]
     assert buy(a, risk, qty=None)["filled"] == 500
-    costs = RiskConfig(risk_pct=0.1)
+    costs = RiskConfig(risk_pct=0.1, stop_pct=2)
     assert 0 < buy(new_account(costs), costs, qty=None)["filled"] < 500
 
 

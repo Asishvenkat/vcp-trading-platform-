@@ -1,14 +1,27 @@
 # Market data and paper execution
 
-The desk always executes against the synthetic paper ledger. Connecting FYERS
-only provides a separate, authenticated market data feed. Account balances,
-signals, order history and the replay clock continue to belong to the simulator.
+Open **Broker settings** to select simulated data, FYERS historical replay
+or FYERS live quotes. All three modes use the paper engine. Live refers to
+the price feed. No order is transmitted to FYERS.
+
+The demo and live-quote desks have separate saved balances and holdings.
+Switching to a historical session starts a new paper replay. Supply a completed
+NSE date and up to 20 symbols. Include all open holdings when changing the
+live list. The live feed requires the optional data socket and valid credentials.
+The emergency halt carries across feed changes.
+
+VCP candidates from each feed use the VCP source policy and shared signal
+journal. The continuous account for Telegram, manual recommendations and
+research tickets stays separate. Desk execution delay waits for a fresh
+observation of the same symbol. Ticket latency applies to queued tickets.
+Delivery fees are estimates. Saved flat-rate desks retain their own charges.
+New FYERS desks start with delivery fees and a fixed 0.5% stop.
 
 | Adapter | Data source | Orders |
 | --- | --- | --- |
 | `MockBroker` | Completed synthetic sessions | Rejected |
-| `PaperTradingBroker` | Same synthetic sessions | In-memory risk checks and simulated fills, persisted by the desk |
-| `FyersBroker` | FYERS profile check, history and optional data socket | Rejected |
+| `PaperTradingBroker` | Simulated fills | In-memory risk checks and simulated fills, persisted by the desk |
+| `FyersBroker` | FYERS profile, history, quotes and optional data socket | Rejected |
 
 These adapters expose `health()`, `history(symbol, start, end, resolution)`,
 `stream(symbols, on_tick, stop_event)` and `place_order(...)`. The FYERS
@@ -79,6 +92,7 @@ in URLs to the desk. Provider names are `mock`, `paper` and `fyers`.
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/broker/health?provider=paper` | Provider status and a permanently false `live_orders` flag |
+| `POST /api/feed` | Select `demo`, `replay` or `live` using `mode`, optional `symbols` and replay `date` |
 | `POST /api/broker/auth` | Start a new authorization challenge and return a login URL |
 | `POST /api/broker/exchange` | Exchange JSON `{"code":"…","state":"…"}` once and return status |
 | `GET /api/broker/history` | Supply `provider`, `symbol`, ISO `start` and `end` dates, and `resolution=D` or `5` |

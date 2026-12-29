@@ -6,12 +6,11 @@ the binary quote feed. The default app imports and runs without that SDK.
 
 import asyncio
 import hashlib
-import math
 import os
 import secrets
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -25,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from . import auth, engine
-from .calendar_nse import IST, sessions
+from .calendar_nse import IST, is_open, sessions
 from .config import Settings
 from .ingest import ticker
 from .market import demo, intraday
@@ -223,6 +222,13 @@ def _decode_candle(record: list, resolution: Resolution, now: datetime) -> dict 
             finish = datetime.combine(beginning.date(), spans[-1][1], tzinfo=IST)
             stamp = beginning.date().isoformat()
         else:
+            if (
+                not is_open(beginning)
+                or beginning.minute % 5
+                or beginning.second
+                or beginning.microsecond
+            ):
+                return None
             finish = beginning + timedelta(minutes=5)
             stamp = finish.isoformat()[:16]
         if finish > now:
@@ -244,6 +250,119 @@ def _decode_candle(record: list, resolution: Resolution, now: datetime) -> dict 
         }
     except (ValueError, TypeError, KeyError, OverflowError, OSError):
         raise BrokerError("Invalid candle received from FYERS") from None
+
+
+class _HistoryCache:
+    """Short-lived, process-local page cache scoped to one authorization grant.
+
+    Keep data server-side and copy on read. Prior sessions expire in 30 minutes
+    to pick up corrections. The current day rolls over on five-minute boundaries.
+    """
+
+    def __init__(self):
+        self.pages = OrderedDict()
+        self.lock = threading.Lock()
+        self.requests = [threading.Lock() for _ in range(16)]
+
+    def get(self, key: tuple, fetch: Callable[[], list[dict]], ttl: int) -> list[dict]:
+        # Single-flight even when two comparisons are started simultaneously.
+        with self.requests[hash(key) % len(self.requests)]:
+            with self.lock:
+                cached = self.pages.get(key)
+                if cached and cached[0] > time.monotonic():
+                    self.pages.move_to_end(key)
+                    return [bar.copy() for bar in cached[1]]
+            bars = fetch()
+            if bars:
+                with self.lock:
+                    self.pages[key] = (time.monotonic() + ttl, bars)
+                    self.pages.move_to_end(key)
+                    while len(self.pages) > 128:
+                        self.pages.popitem(last=False)
+            return [bar.copy() for bar in bars]
+
+
+_history_cache = _HistoryCache()
+
+
+def _page(
+    token: str,
+    symbol: str,
+    resolution: Resolution,
+    first: date,
+    last: date,
+    now: datetime,
+) -> list[dict]:
+    """Fetch completed observations without caching credentials, failures or empty pages."""
+
+    def fetch():
+        response = _request(
+            HISTORY,
+            token=token,
+            params={
+                "symbol": f"NSE:{symbol}-EQ",
+                "resolution": resolution,
+                "date_format": "1",
+                "range_from": first.isoformat(),
+                "range_to": last.isoformat(),
+                "cont_flag": "1",
+            },
+        )
+        candles = response.get("candles", [])
+        if not isinstance(candles, list):
+            raise BrokerError("Invalid FYERS history response")
+        result = {}
+        for record in candles:
+            bar = _decode_candle(record, resolution, now)
+            if bar and first.isoformat() <= bar["time"][:10] <= last.isoformat():
+                result[bar["time"]] = bar
+        return [result[stamp] for stamp in sorted(result)]
+
+    current = last >= now.date()
+    key = (
+        hashlib.sha256(token.encode()).digest(),
+        symbol,
+        resolution,
+        first,
+        last,
+        int(now.timestamp()) // 300 if current else None,
+    )
+    return _history_cache.get(key, fetch, 30 if current else 1800)
+
+
+def _quote(message: dict) -> dict:
+    """Normalize a Standard SymbolUpdate, retaining the exchange's event time.
+
+    The day volume is cumulative. A missing/one-sided or crossed book has no
+    actionable spread. Never report a zero-cost market for an unknown quote.
+    """
+    price = float(message["ltp"])
+    volume = float(message["vol_traded_today"])
+    when = datetime.fromtimestamp(message["exch_feed_time"], tz=IST)
+    if not (0 < price <= 1e9 and 0 <= volume <= 1e15 and volume.is_integer()):
+        raise ValueError("Invalid FYERS trade")
+    result = {
+        "symbol": ticker(message["symbol"]),
+        "time": when.isoformat(timespec="seconds"),
+        "price": price,
+        "volume": int(volume),
+        "simulated": False,
+    }
+    for field, name in (
+        ("open_price", "day_open"),
+        ("bid_price", "bid"),
+        ("ask_price", "ask"),
+    ):
+        try:
+            value = float(message[field])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if 0 < value <= 1e9:
+            result[name] = value
+    if "bid" in result and "ask" in result and result["bid"] <= result["ask"]:
+        bid, ask = result["bid"], result["ask"]
+        result["spread"] = round((ask - bid) * 200 / (ask + bid), 8)
+    return result
 
 
 def _data_socket(**kwargs):
@@ -362,31 +481,14 @@ class FyersBroker(ReadOnlyBroker):
         first, last = _range(start, end, resolution)
         name = ticker(symbol)
         chunk = 365 if resolution == "D" else 30
-        result = {}
+        result = []
         now = datetime.now(IST)
+        token = self._token()
         while first <= last:
             until = min(first + timedelta(days=chunk - 1), last)
-            response = _request(
-                HISTORY,
-                token=self._token(),
-                params={
-                    "symbol": f"NSE:{name}-EQ",
-                    "resolution": resolution,
-                    "date_format": "1",
-                    "range_from": first.isoformat(),
-                    "range_to": until.isoformat(),
-                    "cont_flag": "1",
-                },
-            )
-            candles = response.get("candles", [])
-            if not isinstance(candles, list):
-                raise BrokerError("Invalid FYERS history response")
-            for record in candles:
-                bar = _decode_candle(record, resolution, now)
-                if bar and first.isoformat() <= bar["time"][:10] <= until.isoformat():
-                    result[bar["time"]] = bar
+            result.extend(_page(token, name, resolution, first, until, now))
             first = until + timedelta(days=1)
-        return [result[k] for k in sorted(result)]
+        return result
 
     def stream(
         self, symbols: list[str], on_tick: TickHandler, stop: threading.Event
@@ -405,20 +507,7 @@ class FyersBroker(ReadOnlyBroker):
             ):
                 return
             try:
-                price = float(message["ltp"])
-                volume = int(message.get("vol_traded_today", 0))
-                when = datetime.fromtimestamp(message["exch_feed_time"], tz=IST)
-                if not math.isfinite(price) or price <= 0 or volume < 0:
-                    raise ValueError
-                on_tick(
-                    {
-                        "symbol": ticker(message["symbol"]),
-                        "time": when.isoformat(timespec="seconds"),
-                        "price": price,
-                        "volume": volume,
-                        "simulated": False,
-                    }
-                )
+                on_tick(_quote(message))
             except (KeyError, TypeError, ValueError, OverflowError, OSError):
                 failed.set()
 

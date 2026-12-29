@@ -158,11 +158,11 @@ def decide(
 ):
     d = h.data
     mode, rules = policy(d, source)
-    synthetic = source == "VCP"
+    desk_signal = source == "VCP"
     fingerprint = str(
         (
             source,
-            d["run"] if synthetic else "",
+            r["run"] if desk_signal else "",
             r["time"][:10],
             r["symbol"],
             r["direction"],
@@ -181,7 +181,7 @@ def decide(
     )
     if mode == "Proposal":
         mode = r["mode"] = "Disabled"
-    if not synthetic:
+    if not desk_signal:
         stamp = datetime.fromisoformat(r["time"])
         expiration = (
             stamp + timedelta(minutes=rules.age_minutes)
@@ -203,14 +203,14 @@ def decide(
     if eligible and m:
         m["cap"] = profiles[max(eligible)]["cap_cr"]
     validate(r, m, now, rules, duplicate)
-    if r["status"] == "Qualified" and not synthetic and mode != "Disabled":
+    if r["status"] == "Qualified" and not desk_signal and mode != "Disabled":
         d["directions"][r["symbol"]] = {
             "source": source,
             "side": r["direction"],
             "until": r["expires"] or str(now.date()) + "T23:59:59",
         }
     r["rules"] = rules.model_dump(exclude_none=True)
-    if r["status"] == "Qualified" and not synthetic and mode != "Disabled":
+    if r["status"] == "Qualified" and not desk_signal and mode != "Disabled":
         d.setdefault("observations", {})[key] = r["symbol"]
     if not r["review"]:
         d["seen"][fingerprint] = key
@@ -227,14 +227,15 @@ def decide(
         }[mode]
         if mode == "Paper" and auto:
             risk = risk_limits(w.config.risk, rules)
-            if w.account.halted or (not synthetic and d.get("halt")):
+            if w.account.halted or (not desk_signal and d.get("halt")):
                 r["outcome"] = "Emergency halt"
             elif r["direction"] != "BUY":
                 r["outcome"] = "Long-only simulation"
             else:
-                if synthetic:
+                if desk_signal:
                     account = w.account
                 else:
+                    risk = risk.model_copy(update={"execution_delay_ms": 0})
                     account = (
                         engine.Account.model_validate(d["account"])
                         if "account" in d
@@ -278,23 +279,25 @@ def decide(
                         setup or {},
                         risk,
                         limit=limit,
-                        source="Strategy" if synthetic else source,
-                        reason=r["original"][:120] if synthetic else "Signal",
+                        source="Strategy" if desk_signal else source,
+                        reason=r["original"][:120] if desk_signal else "Signal",
                     )
                     r.update(
                         order=item,
                         outcome="Paper opened" if item["filled"] else item["reason"],
                     )
+                    if item["status"] == "Pending":
+                        r["outcome"] = "Paper pending"
                     if item["filled"]:
                         position = account.positions[0]
                         r["plan"] = position.copy()
-                        if not synthetic:
+                        if not desk_signal:
                             position["signal"] = key
                         notify(d, "Opened", r["symbol"])
-                    if not synthetic:
+                    if not desk_signal:
                         engine.mark_equity(account, tick["time"])
                         d["account"] = account.model_dump(mode="json")
-            if r["outcome"] != "Paper opened":
+            if r["outcome"] not in ("Paper opened", "Paper pending"):
                 notify(d, "Risk", r["outcome"])
     db.add(Record(owner=h.owner, key=key, source=source, data=r))
     audit(d, key + " · " + r["status"] + " · " + r["outcome"])
@@ -381,13 +384,36 @@ def replay(desk, w, settings):
     db = object_session(desk)
     h = load(db, settings)
     d = h.data
+    # Only the demo clock inherits the pre-feed journal namespace.
+    runs = d.setdefault("feed_runs", {})
+
+    def run_id():
+        if w.mode == "demo":
+            return d["run"]
+        key = "live" if w.mode == "live" else w.feed_id
+        if key not in runs:
+            runs[key] = uuid4().hex
+        return runs[key]
+
+    def reset_run():
+        if w.mode == "demo":
+            d["run"] = uuid4().hex
+        else:
+            runs[w.feed_id] = uuid4().hex
+
     account = w.account
+    pending = {v["id"] for v in account.pending.values() if v["source"] == "Strategy"}
+    mode, rules = policy(d, "VCP")
+    if mode != "Paper" or d["sources"]["VCP"]["state"] != "Enabled":
+        for symbol, request in list(account.pending.items()):
+            if request["source"] == "Strategy":
+                engine._cancel(account, symbol, w.now, "VCP execution disabled")
     previous = len(account.trades)
 
     def route(signal, tick, setup, auto, limit):
         nonlocal account, previous
         if account is not w.account:
-            d["run"] = uuid4().hex
+            reset_run()
             account = w.account
             previous = len(account.trades)
         if d["sources"]["VCP"]["state"] != "Enabled":
@@ -410,11 +436,15 @@ def replay(desk, w, settings):
             "time": now.isoformat(),
             "original": signal["reason"],
             "review": False,
-            "run": d["run"],
+            "run": run_id(),
         }
         m = {
-            "price": p,
-            "provider": "Synthetic replay",
+            "price": tick["close"] if tick.get("tick") else p,
+            "provider": {
+                "demo": "Synthetic replay",
+                "replay": "FYERS history",
+                "live": "FYERS",
+            }[w.mode],
             "time": now.isoformat(),
             "volume": tick["volume"],
             "vcp": True,
@@ -423,32 +453,54 @@ def replay(desk, w, settings):
             "uptrend": setup.get("uptrend", 0) > 0,
             "rvol": signal["rvol"],
         }
-        return decide(
+        item = decide(
             db,
             h,
             w,
-            d["run"] + signal["id"],
+            run_id() + signal["id"],
             "VCP",
             r,
             m,
             now,
-            tick={**tick, "close": p},
+            tick=tick if tick.get("tick") else {**tick, "close": p},
             setup=setup,
             auto=auto,
             limit=limit,
         )
 
+        if item and item["status"] == "Pending":
+            pending.add(item["id"])
+            account.pending[item["symbol"]]["stop_override"] = rules.stop_pct
+        return item
+
     w._route = route
     yield
     if account is not w.account:
-        d["run"] = uuid4().hex
-    elif len(account.trades) > previous:
+        reset_run()
+    elif pending or len(account.trades) > previous:
+        settled = {
+            o["id"]: o
+            for o in account.orders
+            if o["id"] in pending and o["status"] != "Pending"
+        }
         for row in db.scalars(
             records(db, h).where(
-                Record.source == "VCP", Record.key.startswith(d["run"])
+                Record.source == "VCP", Record.key.startswith(run_id())
             )
         ):
             if row.data.get("order"):
+                if item := settled.get(row.data["order"]["id"]):
+                    row.data.update(
+                        order=item,
+                        outcome="Paper opened" if item["filled"] else item["reason"],
+                    )
+                    flag_modified(row, "data")
+                    notify(
+                        d,
+                        "Opened" if item["filled"] else "Risk",
+                        item["symbol"] + " " + item["status"],
+                    )
+                    audit(d, row.key + " · " + item["status"])
                 exits(d, row, account.trades[: len(account.trades) - previous])
 
     flag_modified(h, "data")
@@ -536,7 +588,12 @@ def mark(state):
             ).replace(tzinfo=IST):
                 continue
             risk = w.config.risk.model_copy(
-                update={"partial_at_pct": 0, "trailing_pct": 0, "breakeven_at_pct": 0}
+                update={
+                    "execution_delay_ms": 0,
+                    "partial_at_pct": 0,
+                    "trailing_pct": 0,
+                    "breakeven_at_pct": 0,
+                }
             )
             row = db.scalar(records(db, h).where(Record.key == p.get("signal")))
             tick = {

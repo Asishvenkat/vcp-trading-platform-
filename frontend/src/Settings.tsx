@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Save } from 'lucide-react'
 import { api, post } from './api'
 import { Button, Empty, stamp, type Props } from './ui'
+import { daysBefore, feedLabels, initialSymbols, parseSymbols, todayIST } from './feed'
+import type { Snapshot } from './types'
 import { Safety } from './Trading'
 import { entryModes } from './markets/stocks'
 
@@ -23,7 +25,19 @@ const names: Record<string, string> = {
   max_daily_trades: 'Daily entry limit',
   max_exposure_pct: 'Exposure limit (%)',
   cooldown_minutes: 'Loss cooldown (min)',
+  cost_model: 'Charges',
   brokerage_bps: 'Brokerage (bps)',
+  brokerage_cap: 'Brokerage cap (₹)',
+  stt_bps: 'Delivery STT (bps)',
+  exchange_bps: 'Exchange fees (bps)',
+  sebi_bps: 'SEBI fees (bps)',
+  stamp_bps: 'Stamp duty (bps)',
+  gst_pct: 'GST (%)',
+  dp_charge: 'DP charge (₹)',
+  stt_buy_bps: 'Flat STT on buys (bps)',
+  stt_sell_bps: 'Flat STT on sells (bps)',
+  latency_seconds: 'Ticket latency (seconds)',
+  execution_delay_ms: 'Desk execution delay (ms)',
   expenses_bps: 'Transaction costs (bps)',
   slippage_bps: 'Slippage (bps)',
   participation_pct: 'Max volume share (%)',
@@ -140,10 +154,13 @@ function Configure(props: Page) {
                           <option value={x} key={x}>
                             {entryModes[x] ??
                               (
-                                { fixed: 'Fixed percentage', atr: 'ATR', swing: 'Swing low' } as Record<
-                                  string,
-                                  string
-                                >
+                                {
+                                  fixed: 'Fixed percentage',
+                                  atr: 'ATR',
+                                  swing: 'Swing low',
+                                  delivery: 'Delivery charges',
+                                  flat: 'Flat charges',
+                                } as Record<string, string>
                               )[x] ??
                               x}
                           </option>
@@ -195,7 +212,101 @@ function Configure(props: Page) {
     </>
   )
 }
-function Broker({ data }: Props) {
+function FeedSettings({ data, mutate, busy }: Props) {
+  const [mode, setMode] = useState<Snapshot['mode']>(data.mode)
+  const [names, setNames] = useState(() => initialSymbols(data))
+  const [error, setError] = useState('')
+  const today = todayIST()
+  const yesterday = daysBefore(today, 1)
+  const weekday = new Date(yesterday).getUTCDay()
+  const previousSession = daysBefore(yesterday, weekday === 0 ? 2 : weekday === 6 ? 1 : 0)
+  const [date, setDate] = useState(data.mode === 'replay' ? data.date : previousSession)
+  return (
+    <form
+      className="panel pad stack"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setError('')
+        try {
+          const symbols = mode === 'demo' ? [] : parseSymbols(names)
+          void mutate(
+            '/feed',
+            { mode, symbols, ...(mode === 'replay' && { date }) },
+            'Market data updated',
+          )
+        } catch (err) {
+          setError((err as Error).message)
+        }
+      }}
+    >
+      <h2>Market data</h2>
+      <p className="muted">
+        {feedLabels[data.mode]} · {data.feed_status}
+      </p>
+      <div className="fields">
+        <label>
+          Data feed
+          <select
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value as Snapshot['mode'])
+              setError('')
+            }}
+          >
+            <option value="demo">Demo · Synthetic NSE data</option>
+            <option value="live">FYERS · Live quotes</option>
+            <option value="replay">FYERS · Historical replay</option>
+          </select>
+        </label>
+        {mode === 'replay' && (
+          <label>
+            Session date (IST)
+            <input
+              required
+              type="date"
+              max={yesterday}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </label>
+        )}
+      </div>
+      {mode !== 'demo' && (
+        <>
+          <label>
+            NSE symbols (1–20, comma separated)
+            <input
+              required
+              value={names}
+              onChange={(e) => setNames(e.target.value)}
+              spellCheck={false}
+            />
+          </label>
+          <p className="muted text-xs">
+            {mode === 'live'
+              ? 'Uses today’s IST session and resumes the live-feed paper account across days and restarts.'
+              : 'Starts a fresh paper account for this historical session.'}{' '}
+            FYERS access is read-only. All trades are simulated.
+          </p>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="negative">
+          {error}
+        </p>
+      )}
+      <div>
+        <Button disabled={busy || (mode === 'demo' && data.mode === 'demo')}>
+          {busy ? 'Loading…' : 'Apply feed'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function Broker(props: Props) {
+  const { data } = props
+  const client = useQueryClient()
   const [health, set] = useState('')
   const [url, setUrl] = useState('')
   const [pending, wait] = useState(false)
@@ -214,7 +325,7 @@ function Broker({ data }: Props) {
       <section className="panel pad stack">
         <h2>Paper execution</h2>
         <p className="muted">
-          Replay uses synthetic NSE data. All orders stay in the local simulator. Real trading is
+          All orders stay in the local simulator, including when FYERS supplies quotes. Real trading is
           disabled.
         </p>
         <div className="facts">
@@ -229,11 +340,12 @@ function Broker({ data }: Props) {
           </div>
         </div>
       </section>
+      <FeedSettings key={data.mode + data.date} {...props} />
       <section className="panel pad stack">
         <h2>Provider connections</h2>
         <p className="muted">
           FYERS v3 is optional and read-only. Configure the client ID, secret and redirect URI on the
-          server. Broker quotes are separate from the simulated desk.
+          server to use live quotes or historical sessions.
         </p>
         <div className="row wrap">
           {['mock', 'paper', 'fyers'].map((p) => (
@@ -271,9 +383,11 @@ function Broker({ data }: Props) {
               e.preventDefault()
               const body = Object.fromEntries(new FormData(e.currentTarget))
               setUrl('')
-              void request(
-                async () => (await post<{ message: string }>('/broker/exchange', body)).message,
-              )
+              void request(async () => {
+                const result = await post<{ message: string }>('/broker/exchange', body)
+                await client.invalidateQueries({ queryKey: ['desk'] })
+                return result.message
+              })
             }}
           >
             <a className="link" href={url} target="_blank" rel="noreferrer">

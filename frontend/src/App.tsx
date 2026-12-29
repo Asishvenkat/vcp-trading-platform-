@@ -1,5 +1,4 @@
-import { Status } from './Reports'
-const Reports = lazy(() => import('./Reports'))
+import Reports, { Status } from './Reports'
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { create } from 'zustand'
@@ -44,6 +43,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { feedLabels } from './feed'
 import type { Snapshot } from './types'
 import { api, post } from './api'
 import { Badge, Button, day, Modal, money, type Props, type Navigate } from './ui'
@@ -106,7 +106,7 @@ const readPath = () => {
   const [p, s] = location.hash.replace(/^#\/?/, '').split('/')
   return {
     page: Object.hasOwn(pages, p) ? p : 'dashboard',
-    symbol: s?.replace(/%26/gi, '&') || 'RELIANCE',
+    symbol: s?.replace(/%26/gi, '&') || '',
   }
 }
 const useUI = create<{
@@ -290,7 +290,7 @@ function SearchStocks({ data, go }: { data: Snapshot; go: Navigate }) {
     </>
   )
 }
-function Replay({ data, mutate, busy, reset }: Props & { reset: () => void }) {
+function Replay({ data, mutate, busy, navigate, reset }: Props & { reset: () => void }) {
   const ended = data.cursor === data.length
   return (
     <div className="replay">
@@ -298,57 +298,65 @@ function Replay({ data, mutate, busy, reset }: Props & { reset: () => void }) {
         <CalendarDays size={15} />
         {day(data.date, true)} <b>{data.time} IST</b>
       </span>
-      <div className="controller">
-        <button
-          className="play"
-          disabled={busy}
-          title={ended ? 'Restart session' : data.playing ? 'Pause replay' : 'Play replay'}
-          aria-label={ended ? 'Restart session' : data.playing ? 'Pause replay' : 'Play replay'}
-          onClick={() =>
-            ended ? reset() : mutate('/replay', { action: data.playing ? 'pause' : 'play' })
-          }
-        >
-          {ended ? (
+      {data.mode === 'live' ? (
+        <button className="link" onClick={() => navigate('broker')}>
+          Feed settings
+        </button>
+      ) : (
+        <div className="controller">
+          <button
+            className="play"
+            disabled={busy}
+            title={ended ? 'Restart session' : data.playing ? 'Pause replay' : 'Play replay'}
+            aria-label={ended ? 'Restart session' : data.playing ? 'Pause replay' : 'Play replay'}
+            onClick={() =>
+              ended ? reset() : mutate('/replay', { action: data.playing ? 'pause' : 'play' })
+            }
+          >
+            {ended ? (
+              <RotateCcw />
+            ) : data.playing ? (
+              <Pause fill="currentColor" />
+            ) : (
+              <Play fill="currentColor" />
+            )}
+          </button>
+          <span className="replay-label">
+            {ended ? 'Complete' : data.playing ? 'Playing' : 'Replay'}
+          </span>
+          <select
+            aria-label="Replay speed"
+            value={data.speed}
+            title="Five-minute candles per second"
+            onChange={(e) => mutate('/replay', { action: 'speed', speed: Number(e.target.value) })}
+          >
+            {[1, 2, 5, 10].map((n) => (
+              <option key={n} value={n}>
+                {n}×
+              </option>
+            ))}
+          </select>
+          <button
+            title="Step five minutes"
+            aria-label="Step five minutes"
+            disabled={ended || busy}
+            onClick={() => mutate('/replay', { action: 'step' })}
+          >
+            <SkipForward />
+          </button>
+          <button title="Reset session" aria-label="Reset session" onClick={reset}>
             <RotateCcw />
-          ) : data.playing ? (
-            <Pause fill="currentColor" />
-          ) : (
-            <Play fill="currentColor" />
-          )}
-        </button>
-        <span className="replay-label">{ended ? 'Complete' : data.playing ? 'Playing' : 'Replay'}</span>
-        <select
-          aria-label="Replay speed"
-          value={data.speed}
-          title="Five-minute candles per second"
-          onChange={(e) => mutate('/replay', { action: 'speed', speed: Number(e.target.value) })}
-        >
-          {[1, 2, 5, 10].map((n) => (
-            <option key={n} value={n}>
-              {n}×
-            </option>
-          ))}
-        </select>
-        <button
-          title="Step five minutes"
-          aria-label="Step five minutes"
-          disabled={ended || busy}
-          onClick={() => mutate('/replay', { action: 'step' })}
-        >
-          <SkipForward />
-        </button>
-        <button title="Reset session" aria-label="Reset session" onClick={reset}>
-          <RotateCcw />
-        </button>
-      </div>
+          </button>
+        </div>
+      )}
     </div>
   )
 }
 function Desk({ logout }: { logout: () => void }) {
   const client = useQueryClient()
-  const [{ page, symbol }, setPath] = useState(readPath)
+  const [{ page, symbol: requestedSymbol }, setPath] = useState(readPath)
   const [dialog, setDialog] = useState('')
-  const [stock, setStock] = useState('RELIANCE')
+  const [stock, setStock] = useState('')
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY')
   const [busy, setBusy] = useState(false)
   const { light, collapsed, menu, toast: message, error } = useUI()
@@ -434,6 +442,8 @@ function Desk({ logout }: { logout: () => void }) {
   if (state.isPending) return <Loading />
   if (!state.data) return <Retry message={state.error?.message ?? 'Cannot load paper account'} />
   const data = state.data
+  const symbol = requestedSymbol || data.stocks[0]?.symbol
+  const orderSymbol = data.stocks.find((s) => s.symbol === 'INFY')?.symbol ?? data.stocks[0]?.symbol
   const props = { data, navigate, trade, mutate, busy }
   const close = () => setDialog('')
   const active =
@@ -483,9 +493,12 @@ function Desk({ logout }: { logout: () => void }) {
           ))}
         </nav>
         <div className="side-bottom">
-          <button onClick={() => setDialog('guide')} title="Replay guide">
+          <button
+            onClick={() => setDialog('guide')}
+            title={data.mode === 'live' ? 'Feed guide' : 'Replay guide'}
+          >
             <CircleHelp />
-            <span>Replay guide</span>
+            <span>{data.mode === 'live' ? 'Feed guide' : 'Replay guide'}</span>
           </button>
           <button onClick={() => navigate('broker')} title="Settings">
             <Settings2 />
@@ -493,10 +506,12 @@ function Desk({ logout }: { logout: () => void }) {
           </button>
           <button className="account" onClick={() => setDialog('user')}>
             <span className="avatar">
-              {data.user === 'Trader' ? 'DT' : data.user.slice(0, 2).toUpperCase()}
+              {data.mode === 'demo' && data.user === 'Trader'
+                ? 'DT'
+                : data.user.slice(0, 2).toUpperCase()}
             </span>
             <span>
-              {data.user === 'Trader' ? 'Demo Trader' : data.user}
+              {data.mode === 'demo' && data.user === 'Trader' ? 'Demo Trader' : data.user}
               <small>Paper account</small>
             </span>
             <ChevronRight />
@@ -550,7 +565,12 @@ function Desk({ logout }: { logout: () => void }) {
               <Bell />
               {data.unread > 0 && <i />}
             </button>
-            <Button className="order-button" aria-label="New order" onClick={() => trade('INFY')}>
+            <Button
+              className="order-button"
+              aria-label="New order"
+              disabled={!orderSymbol}
+              onClick={() => trade(orderSymbol)}
+            >
               <Plus /> <span>New order</span>
             </Button>
           </div>
@@ -567,11 +587,16 @@ function Desk({ logout }: { logout: () => void }) {
               )}
               <span className="demo-label">
                 <i className={online ? 'online' : ''} />
-                NSE · Simulated data
+                {feedLabels[data.mode]}
               </span>
             </div>
             <Replay {...props} reset={() => setDialog('reset')} />
           </div>
+          {page !== 'broker' && data.mode !== 'demo' && data.feed_status && (
+            <p className="muted small-text" role="status">
+              {data.feed_status}
+            </p>
+          )}
           {state.isError && (
             <p className="warning">Connection interrupted. Displaying the last snapshot.</p>
           )}
@@ -583,7 +608,7 @@ function Desk({ logout }: { logout: () => void }) {
               </button>
             </p>
           )}
-          <Suspense fallback={<Loading />}>
+          <Suspense key={data.mode} fallback={<Loading />}>
             {page === 'dashboard' ? (
               <>
                 <Status compact />
@@ -630,7 +655,7 @@ function Desk({ logout }: { logout: () => void }) {
               <Settings {...props} key={page} page={page} />
             )}
           </Suspense>
-          <footer>PivotFlow · Synthetic replay · FYERS where labelled · Paper fills only</footer>
+          <footer>PivotFlow · {feedLabels[data.mode]} · Paper fills only</footer>
         </main>
       </div>
       {dialog === 'trade' && <OrderTicket {...props} stock={stock} initialSide={side} onClose={close} />}
@@ -653,7 +678,18 @@ function Desk({ logout }: { logout: () => void }) {
           </Button>
         </Modal>
       )}
-      {dialog === 'guide' && (
+      {dialog === 'guide' && data.mode !== 'demo' && (
+        <Modal title="Market data" onClose={close}>
+          <p>
+            {data.mode === 'live'
+              ? 'FYERS supplies current quotes. Paper holdings persist across sessions. Replay controls are available on historical and demo data.'
+              : 'Step through this historical session in five-minute intervals. Restarting the replay creates a fresh paper account.'}
+          </p>
+          <p>Orders stay in the simulator. Switch data feeds in broker settings.</p>
+          <Button onClick={() => navigate('broker')}>Broker settings</Button>
+        </Modal>
+      )}
+      {dialog === 'guide' && data.mode === 'demo' && (
         <Modal title="Replay guide" onClose={close}>
           <p>
             Replay 12 June 2026 on synthetic NSE prices. Each step represents five minutes. The speed
@@ -671,7 +707,7 @@ function Desk({ logout }: { logout: () => void }) {
           <Button onClick={() => setDialog('reset')}>Choose starting point</Button>
         </Modal>
       )}
-      {dialog === 'reset' && (
+      {dialog === 'reset' && data.mode !== 'live' && (
         <Modal title="Reset paper session?" onClose={close}>
           <p>
             This replaces the current paper ledger, positions, trade notes and alerts. Your watchlist and
@@ -684,14 +720,16 @@ function Desk({ logout }: { logout: () => void }) {
           >
             Empty account · 09:15
           </Button>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              if (await mutate('/replay', { action: 'sample' }, 'Sample restored')) close()
-            }}
-          >
-            Restore sample and defaults · 10:15
-          </Button>
+          {data.mode === 'demo' && (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                if (await mutate('/replay', { action: 'sample' }, 'Sample restored')) close()
+              }}
+            >
+              Restore sample and defaults · 10:15
+            </Button>
+          )}
         </Modal>
       )}
       {message && (

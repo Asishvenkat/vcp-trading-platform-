@@ -244,7 +244,12 @@ def validate(r, m, now, rules, duplicate):
         )
         checks[key] = {"ok": ok, "actual": value, "condition": f"{op} {expected}"}
 
-    check("market", m.get("provider"), "in", ["FYERS", "Synthetic replay"])
+    check(
+        "market",
+        m.get("provider"),
+        "in",
+        ["FYERS", "FYERS history", "Synthetic replay"],
+    )
     check("session", is_open(now), "=", True)
     check("quote seconds", delay, "<=", 60)
     check("causal", delay, ">=", 0)

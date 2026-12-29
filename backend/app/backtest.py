@@ -1,4 +1,4 @@
-"""Event-driven research on synthetic OHLCV sessions.
+"""Event-driven research on demo or observed FYERS OHLCV sessions.
 
 The scanner sees each completed daily candle. Its setups only become eligible
 on the next session. Entries, allocation, fills and exits go through the exact
@@ -19,17 +19,29 @@ from .engine import (
     reconcile,
     summary,
 )
+from .fyers_data import SPREAD_PCT, Tapes
 from .market import demo, intraday
 from .scanner import ScannerConfig, timeline
 from .signals import EntryConfig
 
-DISCLOSURE = (
-    "Simulation only. The supplied universe can have survivorship bias. "
-    "Five-minute paths and volume allocation are synthesized from daily candles. "
+_NOTES = (
+    "The supplied universe can have survivorship bias. "
     "Signals use prior-session setups. Fees and slippage are estimates. "
     "Equity and drawdown use closing marks, including unsold positions. "
     "Sharpe uses daily returns, 252 sessions and a zero risk-free rate. "
     "A holdout starts with fresh capital and uses earlier bars only for warm-up."
+)
+
+
+DISCLOSURE = (
+    "Simulation only. Five-minute paths and volume allocation are synthesized from daily candles. "
+    + _NOTES
+)
+FYERS_DISCLOSURE = (
+    "Simulated fills on FYERS five-minute candles. Historical bid/ask quotes are unavailable. "
+    f"Assumed spread: {SPREAD_PCT:g}% of price. High/low order is unknown. "
+    "Entries are evaluated at candle close. Missing bars cannot trigger fills and positions "
+    "carry the latest observed price until another quote arrives. " + _NOTES
 )
 
 
@@ -61,18 +73,27 @@ def _session(
     setups: dict,
     risk: RiskConfig,
     entry: EntryConfig,
+    tapes: Tapes | None,
 ) -> None:
-    """Generate intraday events on demand for candidates and existing positions."""
+    """Read observed bars when supplied. Only the demo generates intraday events."""
     active = set(setups) | {
         p["symbol"] for account in accounts for p in account.positions
     }
+    for account in accounts:
+        active.update(account.pending)
     intervals: dict[str, dict] = {}
     for symbol in sorted(active):
         index = indices[symbol].get(day)
         if index is None:
             continue  # missing bars never stand in for a fill
-        candles = history[symbol][max(0, index - 20) : index + 1]
-        for bar in intraday(candles, len(candles) - 1, symbol):
+        if tapes is None:
+            candles = history[symbol][max(0, index - 20) : index + 1]
+            bars = intraday(candles, len(candles) - 1, symbol)
+        else:
+            bars = tapes[symbol].get(day, [])
+        for bar in bars:
+            if bar["time"][:10] != day:
+                raise ValueError("Intraday candle is outside its session")
             intervals.setdefault(bar["time"], {})[symbol] = bar
     for account in accounts:
         before = len(account.equity_curve)
@@ -105,6 +126,7 @@ def run(
     symbols: list[str],
     *,
     split: str | None = None,
+    tapes: Tapes | None = None,
 ) -> dict:
     """Simulate all selected symbols in a single, shared paper account.
 
@@ -135,7 +157,24 @@ def run(
     prior = dict(zip(market_dates[1:], market_dates[:-1], strict=True))
     first_scan = prior.get(days[0], days[0])
     last_scan = prior.get(days[-1], days[-1])
-    if demo.cache_info().currsize and history is demo()[0]:
+    if tapes is None and any(
+        bars and bars[0].get("source") == "fyers" for bars in history.values()
+    ):
+        raise ValueError("FYERS daily candles require observed intraday history")
+    if tapes is not None:
+        for symbol in sorted(selected):
+            series = tapes.get(symbol, {})
+            if not any(series.get(d) for d in days if d in indices[symbol]):
+                raise ValueError(
+                    f"No completed FYERS intraday sessions for {symbol} in the selected period"
+                )
+            for day in days:
+                for candle in series.get(day, ()):
+                    if candle["time"][:10] != day or candle.get("source") != "fyers":
+                        raise ValueError(
+                            "Expected observed FYERS five-minute bars from the selected day"
+                        )
+    if tapes is None and demo.cache_info().currsize and history is demo()[0]:
         candidates = _demo_candidates(scanner.model_dump_json(), first_scan, last_scan)
     else:
         candidates = _candidates(history, scanner, first_scan, last_scan)
@@ -154,7 +193,7 @@ def run(
             if s in selected and yesterday in indices[s]
         }
         accounts = [full, holdout] if holdout else [full]
-        _session(accounts, day, history, indices, setups, risk, entry)
+        _session(accounts, day, history, indices, setups, risk, entry, tapes)
 
     for account in [full, holdout]:
         if account is not None and not reconcile(account)["ok"]:
@@ -171,5 +210,6 @@ def run(
         "positions": full.positions,
         "orders": full.orders,
         "signals": full.signals,
-        "disclosure": DISCLOSURE,
+        "provider": "fyers" if tapes is not None else "demo",
+        "disclosure": FYERS_DISCLOSURE if tapes is not None else DISCLOSURE,
     }

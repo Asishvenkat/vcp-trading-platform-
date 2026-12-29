@@ -10,7 +10,17 @@ export interface Position {
   unrealized: number
   partial: boolean
 }
+export type Costs = Record<
+  'brokerage' | 'stt' | 'exchange' | 'sebi' | 'stamp' | 'gst' | 'dp' | 'other' | 'slippage' | 'spread',
+  number
+>
 export interface Order {
+  costs?: Costs
+  submitted_at?: string
+  due_at?: string
+  delay_ms?: number
+  submitted_quote?: number
+  quote?: number
   id: string
   time: string
   symbol: string
@@ -40,6 +50,7 @@ export interface Trade {
   notes: string
 }
 export interface Summary {
+  costs?: Costs
   cash: number
   equity: number
   realized: number

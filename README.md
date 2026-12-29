@@ -30,7 +30,7 @@ The opening portfolio includes illustrative historical rotation trades, not a ba
 ## Data and operations
 
 - [Market data catalog](CATALOG.md) describes importing an NSE universe, incremental OHLCV, as-of adjustments, diagnostics and independent scans. Open **Market overview → Data catalog**.
-- [Broker adapters](BROKERS.md) covers optional FYERS authorization, history and quote streaming. Broker and imported data stay separate from the synthetic trading account.
+- [Broker adapters](BROKERS.md) covers optional FYERS authorization, history and quote streaming. Use **Broker settings** to switch between the demo, a historical FYERS replay and live FYERS prices. All fills are simulated. The demo and live-quote desks keep separate saved accounts.
 - [Architecture](ARCHITECTURE.md) explains timing, persistence and execution. [Deployment](DEPLOYMENT.md) covers local operation and restore.
 - [Test report](TEST_REPORT.md), [remaining work](REMAINING_WORK.md), [milestones](TASKS.md) and [progress](PROGRESS.md) record verification and scope.
 - [Scanner](docs/scanner.png) · [Stock analysis](docs/analysis.png) · [Mobile dashboard](docs/mobile.png)

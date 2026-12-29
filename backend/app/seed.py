@@ -1,13 +1,13 @@
 """Construct example journal via historical paper fills, never fabricated balances."""
 
-from .engine import RiskConfig, mark_equity, new_account, order, process
+from .engine import legacy_risk, mark_equity, new_account, order, process
 from .market import DEMO_DATE, demo
 from .signals import EntryConfig
 
 
 def sample_account():
     history, _ = demo()
-    risk, entry = RiskConfig(stop_pct=3, breakeven_at_pct=0), EntryConfig()
+    risk, entry = legacy_risk(stop_pct=3, breakeven_at_pct=0), EntryConfig()
     account = new_account(risk)
     for i in range(-128, 0):
         bars = {s: h[i] for s, h in history.items()}
@@ -72,7 +72,7 @@ def sample_account():
                     qty,
                     bars[s],
                     {},
-                    RiskConfig(),
+                    legacy_risk(),
                     source="Example",
                     reason="Overnight",
                 )

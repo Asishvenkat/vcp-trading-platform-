@@ -1,5 +1,6 @@
 """State transitions for an isolated replay. Historical context is immutable."""
 
+import json
 from datetime import datetime
 from functools import lru_cache
 from typing import Literal
@@ -32,8 +33,13 @@ class Strategy(BaseModel):
 
 
 @lru_cache(32)
-def candidates(encoded: str):
-    history, _ = demo()
+def decode_history(payload):
+    return json.loads(payload)
+
+
+@lru_cache(32)
+def candidates(encoded: str, payload: str = ""):
+    history = decode_history(payload) if payload else demo()[0]
     return {
         item["symbol"]: item
         for item in scan(history, ScannerConfig.model_validate_json(encoded))
@@ -47,6 +53,28 @@ def bars_count():
 class Workspace(BaseModel):
     _route: object = None
     account: engine.Account
+    mode: Literal["live", "replay", "demo"] = "demo"
+    feed_status: str = "Simulated data"
+    session_date: str = DEMO_DATE
+    history_json: str = ""
+    tape: dict[str, list[dict]] = Field(default_factory=dict)
+    baseline: dict[str, dict[str, float]] = Field(default_factory=dict)
+    last_volume: dict[str, int] = Field(default_factory=dict)
+    clock: str = ""
+    feed_id: str = ""
+
+    @property
+    def history(self):
+        return decode_history(self.history_json) if self.history_json else demo()[0]
+
+    @property
+    def prices(self):
+        return self.tape if self.mode != "demo" else demo()[1]
+
+    @property
+    def length(self):
+        return 75 if self.mode == "live" else len(next(iter(self.prices.values())))
+
     config: Strategy = Field(default_factory=Strategy)
     watchlist: list[str] = Field(
         default_factory=lambda: [
@@ -73,13 +101,17 @@ class Workspace(BaseModel):
 
     @property
     def setups(self):
-        return candidates(self.config.scanner.model_dump_json())
+        return candidates(self.config.scanner.model_dump_json(), self.history_json)
 
     @property
     def now(self):
         if not self.cursor:
-            return DEMO_DATE + "T09:15"
-        return next(iter(demo()[1].values()))[self.cursor - 1]["time"]
+            return self.session_date + "T09:15"
+        return (
+            self.clock
+            if self.mode == "live"
+            else next(iter(self.prices.values()))[self.cursor - 1]["time"]
+        )
 
     def log(
         self, kind: str, message: str, symbol: str = "", notify=False, timestamp=None
@@ -127,10 +159,10 @@ class Workspace(BaseModel):
         return eligible
 
     def advance(self, count):
-        _, tape = demo()
+        tape = self.prices
         before = len(self.account.events)
         setups = self.setups
-        for i in range(self.cursor, min(self.cursor + count, bars_count())):
+        for i in range(self.cursor, min(self.cursor + count, self.length)):
             engine.process(
                 self.account,
                 {s: bars[i] for s, bars in tape.items()},
@@ -143,7 +175,7 @@ class Workspace(BaseModel):
             if self.cursor % 3 == 0:
                 self.last_scan = self.now[11:16]
         self.collect(before)
-        if self.cursor == bars_count():
+        if self.cursor == self.length:
             self.playing = False
             self.report()
 
@@ -156,14 +188,14 @@ class Workspace(BaseModel):
         )
 
     def current(self, symbol):
-        history, tape = demo()
-        if not self.cursor:
+        history, tape = self.history, self.prices
+        if not self.cursor or not tape[symbol]:
             # No liquidity until the first observed interval.
             return {**history[symbol][-1], "time": self.now, "volume": 0, "rvol": 0}
-        return tape[symbol][self.cursor - 1]
+        return tape[symbol][-1 if self.mode == "live" else self.cursor - 1]
 
     def stock(self, symbol):
-        history, tape = demo()
+        history, tape = self.history, self.prices
         setup = self.setups[symbol]
         row = setup.copy()
         bars = tape[symbol][: self.cursor]
@@ -189,16 +221,25 @@ class Workspace(BaseModel):
             row.update(
                 price=price,
                 change=round(100 * (price / history[symbol][-1]["close"] - 1), 2),
-                volume=sum(b["volume"] for b in bars),
+                volume=self.last_volume.get(symbol, sum(b["volume"] for b in bars)),
                 rvol=quote["rvol"],
                 distance=round(100 * (pivot - price) / pivot, 2) if pivot else 0,
             )
             if setup["status"] in ("Valid VCP", "Near breakout"):
                 decision = evaluate(
-                    setup, quote, self.config.entry, session_open=bars[0]["open"]
+                    setup,
+                    quote,
+                    self.config.entry,
+                    session_open=quote.get("session_open", bars[0]["open"]),
+                    closed=quote.get("closed", True),
                 )
                 signal = next(
-                    (v for v in self.account.signals if v["symbol"] == symbol), None
+                    (
+                        v
+                        for v in self.account.signals
+                        if v["symbol"] == symbol and v["time"][:10] == self.session_date
+                    ),
+                    None,
                 )
                 row["reasons"] = [decision["reason"], *setup["reasons"]]
                 if signal:
@@ -226,8 +267,8 @@ class Workspace(BaseModel):
         return {
             **row,
             **plan,
-            "name": NAMES[symbol],
-            "sector": SECTORS[symbol],
+            "name": NAMES.get(symbol, symbol),
+            "sector": SECTORS.get(symbol, "NSE"),
             "spark": samples,
             "entry": entry,
         }
@@ -236,11 +277,23 @@ class Workspace(BaseModel):
         history, _ = demo()
         days = next(iter(history.values()))
         return {
-            **self.model_dump(mode="json", exclude={"account", "completed"}),
-            "date": DEMO_DATE,
+            **self.model_dump(
+                mode="json",
+                exclude={
+                    "account",
+                    "completed",
+                    "history_json",
+                    "tape",
+                    "baseline",
+                    "last_volume",
+                    "feed_id",
+                },
+            ),
+            "date": self.session_date,
+            "demo_universe": list(NAMES),
             "time": self.now[11:16],
-            "length": bars_count(),
-            "stocks": [self.stock(s) for s in NAMES],
+            "length": self.length,
+            "stocks": [self.stock(s) for s in self.history],
             "summary": engine.summary(self.account, self.config.risk),
             "metrics": analytics.metrics(self.account, self.config.risk),
             "signals": [{**s, "price": s["entry"]} for s in self.account.signals],
@@ -261,7 +314,7 @@ class Workspace(BaseModel):
         halted = self.account.halted
         auto = self.account.auto
         if mode == "sample":
-            self.config = Strategy()
+            self.config = Strategy(risk=engine.legacy_risk())
             self.account = sample_account()
         else:
             self.account = engine.new_account(self.config.risk)

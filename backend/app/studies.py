@@ -244,7 +244,11 @@ def study(request: Request, q: Study):
             if not 0 <= slip <= 500:
                 raise ValueError("Slippage in basis points")
             risk = cfg.risk.model_copy(
-                update={"capital": q.capital, "slippage_bps": slip}
+                update={
+                    "execution_delay_ms": 0,
+                    "capital": q.capital,
+                    "slippage_bps": slip,
+                }
             )
             if definition:
                 risk = risk.model_copy(

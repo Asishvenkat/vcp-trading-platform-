@@ -60,6 +60,9 @@ export interface Signal {
   reason: string
 }
 export interface Snapshot extends Ledger {
+  mode: 'demo' | 'live' | 'replay'
+  feed_status: string
+  demo_universe: string[]
   user: string
   date: string
   time: string

@@ -55,11 +55,14 @@ export function EquityChart({
   const marks = points.filter(
     (p) => !periods[period] || end - Date.parse(p.time.slice(0, 10)) < periods[period] * 86400000,
   )
-  const timeLabel = (time: string) => (period === '1D' ? time.slice(11, 16) : day(time))
-  const filtered =
-    period === '1D'
-      ? marks
-      : marks.filter((p, i) => p.time.slice(0, 10) !== marks[i + 1]?.time.slice(0, 10))
+  // Keep intraday marks when an account only has one session. Aggregating
+  // that session into its final point incorrectly reports zero P&L.
+  const singleSession = marks[0]?.time.slice(0, 10) === marks.at(-1)?.time.slice(0, 10)
+  const timeLabel = (time: string) =>
+    singleSession && time.includes('T') ? time.slice(11, 16) : day(time)
+  const filtered = singleSession
+    ? marks
+    : marks.filter((p, i) => p.time.slice(0, 10) !== marks[i + 1]?.time.slice(0, 10))
   const hi = Math.max(...filtered.map((v) => v.equity)),
     lo = Math.min(...filtered.map((v) => v.equity))
   const delta = (filtered.at(-1)?.equity || 0) - (filtered[0]?.equity || 0)
@@ -157,7 +160,7 @@ export function EquityChart({
           </div>
         </>
       ) : (
-        <Empty>Advance the replay to chart equity.</Empty>
+        <Empty>No equity history yet.</Empty>
       )}
     </section>
   )
@@ -183,7 +186,12 @@ export function Positions({
             View all <ArrowRight />
           </button>
         ) : (
-          <Button variant="outline" size="sm" onClick={() => trade(data.stocks[0].symbol)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!data.stocks.length}
+            onClick={() => trade(data.stocks[0].symbol)}
+          >
             <Plus />
             Paper order
           </Button>
@@ -249,7 +257,7 @@ export function Positions({
         <Empty>
           {holdings
             ? 'Overnight positions will appear here.'
-            : 'No open positions. Buy a stock or replay a breakout.'}
+            : 'No open positions. Place a paper order or wait for a breakout.'}
         </Empty>
       )}
     </section>
@@ -391,6 +399,7 @@ export default function Overview(props: Props) {
               Scan stocks <ArrowUpRight />
             </button>
           </div>
+          {!data.stocks.length && <Empty>Waiting for market data.</Empty>}
           {[...data.stocks]
             .sort((a, b) => b.score - a.score)
             .slice(0, 4)
@@ -420,7 +429,9 @@ export default function Overview(props: Props) {
               </button>
             ))
           ) : (
-            <Empty>Play the session to detect breakouts.</Empty>
+            <Empty>
+              {data.mode === 'live' ? 'No breakouts yet.' : 'Play the session to detect breakouts.'}
+            </Empty>
           )}
         </section>
       </div>

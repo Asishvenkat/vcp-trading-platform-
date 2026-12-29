@@ -173,7 +173,7 @@ def settle(state):
         with transaction(state) as (db, h, w):
             d = h.data
             now = clock()
-            risk = w.config.risk
+            risk = w.config.risk.model_copy(update={"execution_delay_ms": 0})
             stamp = datetime.fromisoformat(quote["time"])
             if (
                 not is_open(now)

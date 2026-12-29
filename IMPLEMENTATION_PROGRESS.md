@@ -30,3 +30,13 @@ Phase 8 · Provide owner-scoped exports, health widgets and scheduled alert summ
 Phase 9 · Harden dependencies, bound research work and prepare restartable VPS operations. 18 passed, 1 warning in 14.63s
 
 Phase 10 · Completed local regression and documented scope. Ruff, pip check, ESLint, TypeScript and production build passed. 155 Python, 10 Vitest and eight browser tests passed. Dependency rechecks reported no known advisories. Docker image, Compose service health, authenticated smoke tests, PostgreSQL upgrade and rollback, backup and restore passed. See FINAL_IMPLEMENTATION_REPORT.md for exact scope. Next priorities are credentialed provider verification, current calendar review, long-run load testing, retention and pagination, and the remaining UI and simulation limitations listed there. No production deployment.
+
+## Branch consolidation
+
+Merged the FYERS and VCP paper-trading work from `49d084a` into
+`feature/platform-completion` at `19dc450`. The Telegram source policy,
+signal validation and journal now also cover VCP events from the selected
+FYERS feed. Tests exercise alert-only routing, delayed paper fills with
+source limits, duplicate ticks, overnight stops and isolation from the demo.
+The continuous account and historical studies retain their own timing rules.
+See TEST_REPORT.md for the consolidation checks.

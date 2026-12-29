@@ -2,7 +2,17 @@
 
 All values below refer to local test fixtures. No external trade or notification was sent.
 
-## Test evidence
+## Consolidation of 49d084a with 19dc450
+
+- Backend passed 180 tests. Ruff lint, formatting and pip dependency checks passed. Starlette emitted one TestClient deprecation warning.
+- Frontend passed 10 Vitest tests, ESLint and the TypeScript/Vite production build. All 8 Chromium journeys passed on the completed build. The first browser run overlapped a rebuild and missed the architecture page.
+- SQLite upgraded to 0004, passed the metadata check, rolled back to base and upgraded again.
+- PostgreSQL 17 migrated a seeded 0003 database to head, passed the metadata check, downgraded to 0003 and upgraded again. The backup restored to a separate database with the seed intact.
+- Docker Compose configuration, Dockerfile checks and the production image build passed. App, worker, Redis and PostgreSQL became healthy. The smoke test verified paper execution, demo login, database access, watchlist persistence and manual signal review.
+
+FYERS and Telegram integrations used offline fixtures. No live credentials, real orders or deployments were used.
+
+## Earlier test evidence
 
 | Check | Observed result |
 | --- | --- |
