@@ -10,7 +10,8 @@ from typing import Literal
 import xlsxwriter
 from fastapi import Request, Response
 from pydantic import Field
-from reportlab.pdfgen.canvas import Canvas
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from sqlalchemy import select
 
 from .db import Experiment
@@ -49,22 +50,40 @@ def export(rows, fmt):
             stream.getvalue(),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-    pdf = Canvas(stream)
-    pdf.drawString(30, 800, f"PivotFlow | Simulated research | {len(rows)} rows")
-    pdf.setFont("Helvetica", 9)
-    for i, row in enumerate(rows[:35]):
-        summary = "  ".join(
-            f"{k} {str(v)[:22]}"
-            for k, v in row.items()
-            if isinstance(v, (int, float, str))
-        )
-        pdf.drawString(30, 770 - i * 20, summary[:105])
-    pdf.drawString(
-        30,
-        35,
-        "Preview only. Download CSV for details. Simulations do not predict future performance.",
+    pdf = PdfWriter()
+    page = pdf.add_blank_page(width=595, height=842)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
     )
-    pdf.save()
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F"): font})}
+    )
+    lines = [f"PivotFlow | Simulated research | {len(rows)} rows"]
+    for row in rows[:35]:
+        lines.append(
+            "  ".join(
+                f"{k} {str(v)[:22]}"
+                for k, v in row.items()
+                if isinstance(v, (int, float, str))
+            )[:105]
+        )
+    lines.append(
+        "Preview only. Download CSV for details. Simulations do not predict future performance."
+    )
+    content = DecodedStreamObject()
+    # Hexadecimal PDF strings keep untrusted text out of content operators.
+    content.set_data(
+        "\n".join(
+            f"BT /F 9 Tf 30 {800 - i * 20} Td <{line.encode('ascii', 'replace').hex()}> Tj ET"
+            for i, line in enumerate(lines)
+        ).encode()
+    )
+    page[NameObject("/Contents")] = content
+    pdf.write(stream)
     return stream.getvalue(), "application/pdf"
 
 
@@ -133,7 +152,7 @@ def report(
             ]
             rows = [r for r in items if include(r)]
     else:
-        with transaction(request.app.state) as (db, h, w):
+        with transaction(request.app.state, readonly=True) as (db, h, w):
             if kind == "replay":
                 rows = [r for r in w.account.trades if include(r)]
             elif kind == "risk":
@@ -193,7 +212,7 @@ async def health(request: Request):
         except Exception:  # noqa: BLE001
             info = {"redis": "Unavailable"}
     cfg = state.settings
-    with transaction(state) as (db, h, w):
+    with transaction(state, readonly=True) as (db, h, w):
         d = h.data
         return {
             **info,

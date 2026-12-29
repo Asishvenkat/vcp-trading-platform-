@@ -1,5 +1,13 @@
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "5"
 # A single paper desk belongs to one web process and one maintenance worker.
 x-application: &application
+  <<: *runtime
   image: ${COMPOSE_PROJECT_NAME:-pivotflow}-desk:local
   environment:
     DATABASE_URL: postgresql+psycopg://pivot:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/pivot
@@ -60,6 +68,7 @@ services:
       retries: 3
 
   db:
+    <<: *runtime
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: pivot
@@ -74,8 +83,10 @@ services:
       retries: 15
 
   redis:
+    <<: *runtime
+    volumes: [redis-data:/data]
     image: redis:7.4-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "--save", "", "--appendonly", "yes"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -83,4 +94,5 @@ services:
       retries: 10
 
 volumes:
+  redis-data:
   data:

@@ -141,3 +141,15 @@ def test_exports(client):
             marker
         )
     assert client.get("/api/lab/health").json()["database"] == "Connected"
+
+
+def test_pdf_safe():
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from app.reporting import export
+
+    value = ") Tj ET malicious"
+    body, _ = export([{"source": value}], "pdf")
+    assert value in PdfReader(BytesIO(body)).pages[0].extract_text()

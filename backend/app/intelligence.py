@@ -10,7 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
-from sqlalchemy.orm import object_session
+from sqlalchemy.orm import Session, object_session
 from sqlalchemy.orm.attributes import flag_modified
 
 from . import auth, engine
@@ -84,12 +84,21 @@ def load(db, settings):
         )
         db.add(hub)
         db.flush()
-    flag_modified(hub, "data")
     return hub
 
 
 @contextmanager
-def transaction(state):
+def transaction(state, *, readonly=False):
+    if readonly:
+        owner = auth.digest(
+            ("operator:" if state.settings.password_hash else "demo:")
+            + state.settings.operator_name
+        )
+        with Session(state.store.engine) as db:
+            hub = db.get(Hub, owner)
+            if hub:
+                yield db, hub, Workspace.model_validate(db.get(Desk, 1).body)
+                return
     with state.store.transaction() as db:
         desk = db.get(Desk, 1, with_for_update=True)
         hub = load(db, state.settings)
@@ -617,7 +626,7 @@ router = APIRouter(prefix="/intelligence", dependencies=[Depends(rate)])
 @router.get("")
 def read(request: Request):
     state = request.app.state
-    with transaction(state) as (db, h, w):
+    with transaction(state, readonly=True) as (db, h, w):
         d = h.data
         rows = [
             dict(

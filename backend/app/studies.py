@@ -85,6 +85,13 @@ def dataset(state, q, cfg):
             ):
                 raise ValueError("Split study at registered corporate action")
             bars[symbol] = series
+    if (
+        sum(map(len, bars.values())) * len(q.strategies) * max(1, len(q.slippage))
+        > 50000
+    ):
+        raise ValueError(
+            "Reduce dates or universe to 50,000 instrument-bars across runs"
+        )
     times = sorted({b["time"] for rows in bars.values() for b in rows})[: q.cursor]
     bars = {s: [b for b in rows if b["time"] <= times[-1]] for s, rows in bars.items()}
     ranks = {
@@ -264,7 +271,11 @@ def study(request: Request, q: Study):
         "runs": runs,
         "bars": [dict(b, symbol=s) for t in times for s, b in data[t].items()],
     }
-    return {"id": save(state, "Replay" if q.cursor else "Backtest", body), **body}
+    return {
+        "id": save(state, "Replay" if q.cursor else "Backtest", body),
+        "finished": bool(q.cursor and len(times) < q.cursor),
+        **body,
+    }
 
 
 @router.post("/screen")

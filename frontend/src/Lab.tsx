@@ -46,6 +46,7 @@ type Bar = {
   sma: number
 }
 type Result = {
+  finished?: boolean
   bars?: Bar[]
   runs?: {
     signals: { symbol: string; time: string; signal: string }[]
@@ -157,7 +158,7 @@ export default function Lab() {
   useEffect(() => {
     if (!playing || mutation.isPending) return
     const t = setTimeout(() => {
-      if (output.bars && output.bars.length < cursor) play(false)
+      if (output.finished || cursor>=5000) play(false)
       else replay(cursor + 1)
     }, speed)
     return () => clearTimeout(t)

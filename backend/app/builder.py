@@ -94,7 +94,7 @@ def evaluate(definition, bar):
 
 @router.get("/library")
 def library(request: Request):
-    with transaction(request.app.state) as (_, h, _w):
+    with transaction(request.app.state, readonly=True) as (_, h, _w):
         return {
             k: h.data.get(k, {})
             for k in ("strategies", "versions", "lists", "schedules", "thresholds")

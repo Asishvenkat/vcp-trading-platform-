@@ -47,7 +47,7 @@ def save(state, kind, body):
 
 @router.get("/history")
 def history(request: Request, offset: int = 0):
-    with transaction(request.app.state) as (db, h, _):
+    with transaction(request.app.state, readonly=True) as (db, h, _):
         return [
             dict(r._mapping)
             for r in db.execute(
@@ -62,7 +62,7 @@ def history(request: Request, offset: int = 0):
 
 @router.get("/history/{rid}")
 def result(request: Request, rid: int):
-    with transaction(request.app.state) as (db, h, _):
+    with transaction(request.app.state, readonly=True) as (db, h, _):
         row = db.get(Experiment, rid)
         if not row or row.owner != h.owner:
             raise HTTPException(404, "Unknown study")
@@ -244,7 +244,7 @@ def ledger(d, risk):
 
 @router.get("/portfolio")
 def portfolio(request: Request):
-    with transaction(request.app.state) as (_, h, w):
+    with transaction(request.app.state, readonly=True) as (_, h, w):
         a = ledger(h.data, w.config.risk)
         return {
             "simulation": True,

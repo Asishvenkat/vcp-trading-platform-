@@ -1,4 +1,4 @@
-FROM node:22-alpine AS client
+FROM node:24-alpine AS client
 WORKDIR /build
 COPY frontend/package*.json ./
 RUN --mount=type=secret,id=build_ca \

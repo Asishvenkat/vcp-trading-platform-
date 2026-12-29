@@ -26,3 +26,5 @@ Phase 6 · Isolate Telegram archives, schedule strategy signals and reject both 
 Phase 7 · Integrate watchlists and account controls with portfolio attribution and research. 7 passed, 1 warning in 5.46s
 
 Phase 8 · Provide owner-scoped exports, health widgets and scheduled alert summaries. 8 passed, 1 warning in 5.54s
+
+Phase 9 · Harden dependencies, bound research work and prepare restartable VPS operations. 18 passed, 1 warning in 14.63s
