@@ -132,9 +132,9 @@ def test_orders(client, market, monkeypatch):
 
 def test_halt_proposal_and_isolation(client, market, settings):
     state = client.app.state
-    client.post(BASE + "/source/Manual", json={"mode": "Proposal"})
+    assert client.post(BASE + "/source/Manual", json={"mode": "Proposal"}).status_code==422
     service.ingest(state, "Manual", 1, TEXT, NOW)
-    assert "Proposal" in read(client)["rows"][0]["outcome"]
+    assert read(client)["rows"][0]["outcome"]=="Alert only"
     client.post("/api/controls", json={"halted": True})
     client.post(BASE + "/source/Manual", json={"mode": "Paper"})
     service.ingest(state, "Manual", 2, TEXT.replace("INFY", "TCS"), NOW)

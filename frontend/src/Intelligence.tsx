@@ -48,7 +48,7 @@ type Data = {
   positions: { symbol: string; qty: number; entry: number; stop: number; target: number }[]
   audit: { time: string; message: string }[]
 }
-const modes = ['Alert', 'Paper', 'Proposal', 'Disabled']
+const modes = ['Alert', 'Paper', 'Disabled']
 const labels: Record<string, string> = {
   Alert: 'Alert only',
   Paper: 'Automatic paper trading',
@@ -151,6 +151,7 @@ function Editor({ data, id, save, rules }: { data: Data; id: string; save: Save;
                   {labels[m]}
                 </option>
               ))}
+              <option disabled>Manual real approval · unavailable</option>
               <option disabled>Automatic real trading · unavailable</option>
             </select>
           </label>

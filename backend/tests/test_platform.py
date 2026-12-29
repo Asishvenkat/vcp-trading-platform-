@@ -95,3 +95,29 @@ def test_strategy(client):
     )
     assert client.post("/api/lab/study", json=params).json()["runs"][0]["orders"]
     assert client.post("/api/lab/strategy?remove=true", json=spec).json() == 2
+
+
+def test_archive_isolated(client):
+    from app.telegram_feed import status
+
+    status(client.app.state, {"-1": "Chat"})
+    client.post("/api/intelligence/source/-1", json={})
+    data = {
+        "source": "-1",
+        "start": "2024-01-01",
+        "end": "2025-01-04",
+        "messages": [
+            {
+                "type": "message",
+                "id": 1,
+                "date_unixtime": 1735785000,
+                "text": "BUY INFY @ 100 SL 98 TGT 105",
+            }
+        ],
+    }
+    assert (
+        client.post("/api/lab/archive", json=data).json()["rows"][0]["outcome"]
+        == "No data"
+    )
+    assert client.post("/api/lab/archive", json=data).json()["duplicates"] == 1
+    assert not client.get("/api/intelligence").json()["rows"]

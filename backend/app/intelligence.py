@@ -3,7 +3,7 @@
 import time
 from collections import defaultdict, deque
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
@@ -20,6 +20,10 @@ from .desk import Workspace
 from .recommendations import Rules, analyze, snapshot, validate
 
 EVENTS = [
+    "Research",
+    "Watchlist",
+    "Weekly",
+    "Monthly",
     "Qualified",
     "Review",
     "Opened",
@@ -32,7 +36,7 @@ EVENTS = [
     "Risk",
     "Error",
 ]
-Mode = Literal["Alert", "Paper", "Proposal", "Disabled", "Inherit"]
+Mode = Literal["Alert", "Paper", "Disabled", "Inherit"]
 
 
 class Preference(BaseModel):
@@ -162,7 +166,36 @@ def decide(
         notes="",
         exits=[],
     )
+    if mode == "Proposal":
+        mode = r["mode"] = "Disabled"
+    if not synthetic:
+        stamp = datetime.fromisoformat(r["time"])
+        expiration = (
+            stamp + timedelta(minutes=rules.age_minutes)
+            if rules.age_minutes is not None
+            else None
+        )
+        r["expires"] = expiration.isoformat() if expiration else None
+        prior = d.setdefault("directions", {}).get(r["symbol"])
+        if (
+            prior
+            and prior["side"] != r["direction"]
+            and prior["until"] >= now.isoformat()
+        ):
+            r.update(review=True, conflict=prior["source"])
+    if stock := db.get(Instrument, r["symbol"]):
+        m = {**m, "name": stock.name} if m else {}
+    profiles = d.get("profiles", {}).get(r["symbol"], {})
+    eligible = [t for t in profiles if t <= str(now.date())]
+    if eligible and m:
+        m["cap"] = profiles[max(eligible)]["cap_cr"]
     validate(r, m, now, rules, duplicate)
+    if r["status"] == "Qualified" and not synthetic and mode != "Disabled":
+        d["directions"][r["symbol"]] = {
+            "source": source,
+            "side": r["direction"],
+            "until": r["expires"] or str(now.date()) + "T23:59:59",
+        }
     r["rules"] = rules.model_dump(exclude_none=True)
     if r["status"] == "Qualified" and not synthetic and mode != "Disabled":
         d.setdefault("observations", {})[key] = r["symbol"]
@@ -179,15 +212,6 @@ def decide(
             "Disabled": "Disabled",
             "Paper": "Paper paused",
         }[mode]
-        if mode == "Proposal":
-            r["proposal"] = {
-                "side": r["direction"],
-                "symbol": r["symbol"],
-                "reference": m["price"],
-                "stop": r["stop"],
-                "target": r["targets"][0],
-                "available": False,
-            }
         if mode == "Paper" and auto:
             risk = risk_limits(w.config.risk, rules)
             if w.account.halted or d.get("halt"):
@@ -577,6 +601,10 @@ def read(request: Request):
             dict(
                 row.data,
                 id=row.id,
+                expired=bool(
+                    row.data.get("expires")
+                    and row.data["expires"] < clock().isoformat()
+                ),
                 deleted=d["messages"]
                 .get(row.data.get("message"), {})
                 .get("deleted", False),

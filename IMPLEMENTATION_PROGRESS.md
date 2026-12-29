@@ -20,3 +20,5 @@ Phase 3 · Extend shared paper costs and exposure guards with durable FYERS simu
 Phase 4 · Run and archive next-bar catalog studies and bounded historical replay. 15 passed, 1 warning in 4.24s
 
 Phase 5 · Add versioned strategy groups, multi-frame indicator screening and visual research studio. 5 passed, 1 warning in 8.31s
+
+Phase 6 · Isolate Telegram archives, schedule strategy signals and reject both live preferences. 20 passed, 1 warning in 12.04s
