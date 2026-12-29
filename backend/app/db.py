@@ -30,6 +30,7 @@ class Instrument(Base):
     symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(160))
     sector: Mapped[str] = mapped_column(String(100))
+    actions: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class Candle(Base):
