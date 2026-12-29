@@ -79,3 +79,19 @@ def test_prefix(client):
     assert a["bars"] == b["bars"][:1]
     assert not a["runs"][0]["orders"]
     assert b["runs"][0]["orders"][-1]["quote"] == 102
+
+
+def test_strategy(client):
+    seed(client)
+    spec = {
+        "name": "Growth",
+        "entry": [{"rules": [{"metric": "close", "op": ">", "value": "open"}]}],
+        "exit": [{"rules": [{"metric": "rsi", "op": ">", "value": 80}]}],
+    }
+    assert client.post("/api/lab/strategy", json=spec).json() == 1
+    params = {**WINDOW, "strategies": ["Growth"]}
+    assert (
+        client.post("/api/lab/screen", json=params).json()["rows"][0]["action"] == "BUY"
+    )
+    assert client.post("/api/lab/study", json=params).json()["runs"][0]["orders"]
+    assert client.post("/api/lab/strategy?remove=true", json=spec).json() == 2

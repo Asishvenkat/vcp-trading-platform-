@@ -1,7 +1,7 @@
 """Deterministic prefix research on operator-supplied historical candles."""
 
 import itertools
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 from fastapi import Request
@@ -45,7 +45,11 @@ def features(bars):
     return x.astype(object).where(x.notna(), None).to_dict("records")
 
 
+from .builder import evaluate
+
+
 class Study(Window):
+    folds: int = Field(1, ge=1, le=12)
     cursor: int | None = Field(None, ge=1, le=5000)
     strategies: list[str] = Field(default=["Momentum"], min_length=1, max_length=5)
     capital: float = Field(1000000, ge=1000, le=1e9)
@@ -101,10 +105,38 @@ def dataset(state, q, cfg):
                 "pivot": setup["pivot"],
                 "sector": sectors[s],
             }
+    with transaction(state) as (_, hub, _w):
+        profiles = hub.data.get("profiles", {})
+    for symbol, series in bars.items():
+        if not series:
+            continue
+        periods = {}
+        keys = {}
+        for b in series:
+            day = date.fromisoformat(b["time"][:10])
+            key = day if q.interval == "5m" else day.isocalendar()[:2]
+            keys[b["time"]] = key
+            if key not in periods:
+                periods[key] = b.copy()
+            else:
+                current = periods[key]
+                current.update(
+                    high=max(current["high"], b["high"]),
+                    low=min(current["low"], b["low"]),
+                    close=b["close"],
+                    volume=current["volume"] + b["volume"],
+                )
+        prior = dict(zip(periods, [{}] + features(list(periods.values()))[:-1]))
+        for stamp, key in keys.items():
+            row = result[stamp][symbol]
+            row["higher"] = prior[key]
+            eligible = [t for t in profiles.get(symbol, {}) if t <= stamp[:10]]
+            if eligible:
+                row.update(profiles[symbol][max(eligible)])
     return times, result, sectors
 
 
-def simulate(times, data, sectors, q, risk, strategy):
+def simulate(times, data, sectors, q, risk, strategy, definition):
     a = engine.new_account(risk)
     a.sectors = sectors
     previous = {}
@@ -136,9 +168,18 @@ def simulate(times, data, sectors, q, risk, strategy):
                         if not p["qty"]:
                             break
                         engine._manage_position(a, p, {**bar, "close": price}, risk)
-            action = "BUY" if b["close"] > b["open"] else "SELL"
+            action, checks = (
+                evaluate(definition, b)
+                if definition
+                else ("BUY" if b["close"] > b["open"] else "SELL", [])
+            )
+            if not action:
+                previous[s] = {**b, "signal": ""}
+                continue
             previous[s] = {**b, "signal": action}
-            signals.append({"symbol": s, "time": now, "signal": action})
+            signals.append(
+                {"checks": checks, "symbol": s, "time": now, "signal": action}
+            )
         engine._loss_guard(a, now, risk)
         engine.mark_equity(a, now)
     m = analytics.metrics(a, risk)
@@ -167,12 +208,14 @@ def study(request: Request, q: Study):
     state = request.app.state
     with transaction(state) as (_, _h, w):
         cfg = w.config
+        definitions = _h.data.get("strategies", {})
     times, data, sectors = dataset(state, q, cfg.scanner)
     if q.split and not times[0][:10] < q.split <= times[-1][:10]:
         raise ValueError("Split must be inside study")
     runs = []
     for strategy in q.strategies:
-        if strategy != "Momentum":
+        definition = definitions.get(strategy)
+        if strategy != "Momentum" and not (definition and definition["active"]):
             raise ValueError("Unknown strategy")
         for slip in q.slippage or [cfg.risk.slippage_bps]:
             if not 0 <= slip <= 500:
@@ -180,24 +223,35 @@ def study(request: Request, q: Study):
             risk = cfg.risk.model_copy(
                 update={"capital": q.capital, "slippage_bps": slip}
             )
-            run = simulate(times, data, sectors, q, risk, strategy)
+            if definition:
+                risk = risk.model_copy(
+                    update={
+                        "stop_mode": "fixed",
+                        "stop_pct": definition["stop_pct"],
+                        "target_pct": definition["target_pct"],
+                    }
+                )
+            run = simulate(times, data, sectors, q, risk, strategy, definition)
+            run["definition"] = definition
             cuts = [0, len(times)]
             if q.split:
                 cuts.insert(
                     1, next(i for i, t in enumerate(times) if t[:10] >= q.split)
                 )
+            elif q.folds > 1:
+                cuts = sorted({i * len(times) // q.folds for i in range(q.folds + 1)})
             run["windows"] = (
                 [
                     {
                         "start": times[i],
                         "end": times[j - 1],
                         "metrics": simulate(
-                            times[i:j], data, sectors, q, risk, strategy
+                            times[i:j], data, sectors, q, risk, strategy, definition
                         )["metrics"],
                     }
                     for i, j in itertools.pairwise(cuts)
                 ]
-                if q.split
+                if len(cuts) > 2
                 else []
             )
             runs.append(run)
@@ -211,3 +265,31 @@ def study(request: Request, q: Study):
         "bars": [dict(b, symbol=s) for t in times for s, b in data[t].items()],
     }
     return {"id": save(state, "Replay" if q.cursor else "Backtest", body), **body}
+
+
+@router.post("/screen")
+def screen(request: Request, q: Study):
+    state = request.app.state
+    with transaction(state) as (_, h, w):
+        definitions = h.data.get("strategies", {})
+    times, data, _ = dataset(state, q, w.config.scanner)
+    rows = []
+    for name in q.strategies:
+        if name not in definitions:
+            raise ValueError("Save a strategy first")
+        for symbol in q.symbols:
+            b = next(
+                (data[t][symbol] for t in reversed(times) if symbol in data[t]), None
+            )
+            if b:
+                action, checks = evaluate(definitions[name], b)
+                rows.append(
+                    {
+                        **b,
+                        "symbol": symbol,
+                        "strategy": name,
+                        "action": action or "Hold",
+                        "checks": checks,
+                    }
+                )
+    return {"id": save(state, "Screen", {"rows": rows}), "rows": rows}

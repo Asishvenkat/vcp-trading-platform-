@@ -18,3 +18,5 @@ Phase 2 · Connect FYERS history to validated catalog and persist research snaps
 Phase 3 · Extend shared paper costs and exposure guards with durable FYERS simulation tickets. 57 passed, 1 warning in 12.07s
 
 Phase 4 · Run and archive next-bar catalog studies and bounded historical replay. 15 passed, 1 warning in 4.24s
+
+Phase 5 · Add versioned strategy groups, multi-frame indicator screening and visual research studio. 5 passed, 1 warning in 8.31s

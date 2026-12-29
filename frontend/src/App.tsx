@@ -49,11 +49,13 @@ import Overview from './Overview'
 import Trading, { OrderTicket } from './Trading'
 import Settings from './Settings'
 
+const Lab = lazy(() => import('./Lab'))
 const Intelligence = lazy(() => import('./Intelligence'))
 const intelligencePages = ['sources', 'live', 'rules', 'performance', 'execution', 'alerts', 'journal']
 const Markets = lazy(() => import('./markets'))
 const Research = lazy(() => import('./Research'))
 const pages: Record<string, [string, typeof Star]> = {
+  lab: ['Research Studio', FlaskConical],
   sources: ['Telegram Sources', Radio],
   live: ['Live Signals', Zap],
   rules: ['Signal Rules', ListFilter],
@@ -89,7 +91,7 @@ const groups: [string, string[]][] = [
   ['Overview', ['dashboard', 'market', 'scanner', 'watchlist', 'monitor', 'signals', 'charts']],
   ['Signal Intelligence', ['sources', 'live', 'rules', 'performance']],
   ['Trading and Research', ['paper', 'orders', 'positions', 'history', 'journal', 'replay']],
-  ['Strategy', ['strategy', 'backtest', 'analytics', 'risk']],
+  ['Strategy', ['lab', 'strategy', 'backtest', 'analytics', 'risk']],
   ['Configuration', ['execution', 'alerts', 'broker']],
 ]
 const marketPages = ['market', 'scanner', 'watchlist', 'monitor', 'signals', 'analysis']
@@ -582,6 +584,8 @@ function Desk({ logout }: { logout: () => void }) {
                 <Intelligence page="summary" />
                 <Overview {...props} />
               </>
+            ) : page === 'lab' ? (
+              <Lab />
             ) : intelligencePages.includes(page) ? (
               <Intelligence key={page} page={page} />
             ) : page === 'replay' ? (
