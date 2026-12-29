@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     fyers_access_token: SecretStr | None = None
     telegram_token: SecretStr | None = None
     telegram_chat_id: str = ""
+    telegram_session: SecretStr | None = None
+    session_key: SecretStr | None = None
+    ai_key: SecretStr | None = None
+    ai_model: str = ""
 
     @model_validator(mode="after")
     def external_access_requires_login(self):
@@ -28,7 +32,11 @@ class Settings(BaseSettings):
         ):
             raise ValueError("Expected an Argon2id password hash")
         if (
-            self.fyers_access_token or self.fyers_secret or self.telegram_token
+            self.fyers_access_token
+            or self.fyers_secret
+            or self.telegram_token
+            or self.telegram_session
+            or self.ai_key
         ) and not self.password_hash:
             raise ValueError(
                 "Configure PASSWORD_HASH before adding provider credentials"

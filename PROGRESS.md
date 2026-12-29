@@ -25,3 +25,7 @@
 - The client build passed. All 10 component tests passed on rerun after the busy host caused timeouts. The order rejection appears in the dialog and the ledger. Scoped the browser assertion to the dialog. Five journeys passed together and the order journey passed on an isolated rerun after a startup timeout.
 - Verified an ARQ maintenance job, SQLite backup integrity and PostgreSQL restore. Docker image verification remains incomplete.
 - Added the repeatable screenshot capture script. Credentials, temporary databases, dependencies and generated build directories remain excluded from Git.
+
+## Telegram signal intelligence
+
+Extended the VCP paper branch with operator-scoped source management, signal validation, paper routing, analytics, journal and alerts. See [implementation report](SIGNAL_REPORT.md) for test results and external verification limits. Live execution remains unavailable.

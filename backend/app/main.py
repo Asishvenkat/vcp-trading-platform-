@@ -101,7 +101,9 @@ def create_app(settings: Settings | None = None):
                 app.state.queue = await create_pool(connection)
             except (OSError, RedisError):
                 jobs.logger.warning("Redis unavailable. Using local scheduling.")
-        task = asyncio.create_task(jobs.loop(app.state))
+        from .telegram_feed import run
+
+        task = asyncio.gather(jobs.loop(app.state), run(app.state))
         try:
             yield
         finally:
@@ -386,6 +388,9 @@ def create_app(settings: Settings | None = None):
         except WebSocketDisconnect:
             pass
 
+    from .intelligence import router as intelligence_router
+
+    router.include_router(intelligence_router)
     app.include_router(router)
     app.include_router(catalog.router, dependencies=[Depends(auth.require)])
     app.include_router(brokers.router, dependencies=[Depends(auth.require)])

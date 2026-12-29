@@ -14,6 +14,10 @@ x-application: &application
     FYERS_ACCESS_TOKEN: ${FYERS_ACCESS_TOKEN:-}
     TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
     TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    TELEGRAM_SESSION: ${TELEGRAM_SESSION:-}
+    SESSION_KEY: ${SESSION_KEY:-}
+    AI_KEY: ${AI_KEY:-}
+    AI_MODEL: ${AI_MODEL:-}
   read_only: true
   tmpfs:
     - /tmp:mode=1777,size=64m

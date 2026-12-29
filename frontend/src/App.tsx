@@ -49,9 +49,20 @@ import Overview from './Overview'
 import Trading, { OrderTicket } from './Trading'
 import Settings from './Settings'
 
+const Intelligence = lazy(() => import('./Intelligence'))
+const intelligencePages = ['sources', 'live', 'rules', 'performance', 'execution', 'alerts', 'journal']
 const Markets = lazy(() => import('./markets'))
 const Research = lazy(() => import('./Research'))
 const pages: Record<string, [string, typeof Star]> = {
+  sources: ['Telegram Sources', Radio],
+  live: ['Live Signals', Zap],
+  rules: ['Signal Rules', ListFilter],
+  performance: ['Source Analytics', ChartNoAxesCombined],
+  execution: ['Execution Settings', ShieldCheck],
+  alerts: ['Alerts', Bell],
+  journal: ['Trading Journal', BookOpen],
+  replay: ['Market Replay', Play],
+  charts: ['Market Charts', ChartCandlestick],
   dashboard: ['Dashboard', LayoutDashboard],
   market: ['Market overview', ChartCandlestick],
   scanner: ['VCP scanner', ListFilter],
@@ -75,9 +86,11 @@ const pages: Record<string, [string, typeof Star]> = {
   analysis: ['Stock analysis', Gauge],
 }
 const groups: [string, string[]][] = [
-  ['Workspace', ['dashboard', 'market', 'scanner', 'watchlist', 'monitor', 'signals']],
-  ['Trading', ['paper', 'orders', 'positions', 'history']],
+  ['Overview', ['dashboard', 'market', 'scanner', 'watchlist', 'monitor', 'signals', 'charts']],
+  ['Signal Intelligence', ['sources', 'live', 'rules', 'performance']],
+  ['Trading and Research', ['paper', 'orders', 'positions', 'history', 'journal', 'replay']],
   ['Strategy', ['strategy', 'backtest', 'analytics', 'risk']],
+  ['Configuration', ['execution', 'alerts', 'broker']],
 ]
 const marketPages = ['market', 'scanner', 'watchlist', 'monitor', 'signals', 'analysis']
 const tradingPages = ['orders', 'positions', 'holdings', 'paper', 'history']
@@ -565,7 +578,22 @@ function Desk({ logout }: { logout: () => void }) {
           )}
           <Suspense fallback={<Loading />}>
             {page === 'dashboard' ? (
+              <>
+                <Intelligence page="summary" />
+                <Overview {...props} />
+              </>
+            ) : intelligencePages.includes(page) ? (
+              <Intelligence key={page} page={page} />
+            ) : page === 'replay' ? (
               <Overview {...props} />
+            ) : page === 'charts' ? (
+              <Markets
+                {...props}
+                page="analysis"
+                symbol={symbol}
+                scan={() => mutate('/scan')}
+                watch={(s) => mutate('/watch/' + encodeURIComponent(s))}
+              />
             ) : marketPages.includes(page) ? (
               <Markets
                 {...props}
@@ -588,7 +616,7 @@ function Desk({ logout }: { logout: () => void }) {
               <Settings {...props} key={page} page={page} />
             )}
           </Suspense>
-          <footer>PivotFlow · Simulated NSE prices and paper fills only</footer>
+          <footer>PivotFlow · Synthetic replay · FYERS where labelled · Paper fills only</footer>
         </main>
       </div>
       {dialog === 'trade' && <OrderTicket {...props} stock={stock} initialSide={side} onClose={close} />}

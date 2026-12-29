@@ -3,7 +3,16 @@
 from contextlib import contextmanager
 from threading import RLock
 
-from sqlalchemy import JSON, Float, String, create_engine, event, text
+from sqlalchemy import (
+    JSON,
+    Float,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+    create_engine,
+    event,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 
@@ -50,7 +59,9 @@ class Store:
             if self.sqlite
             else {}
         )
-        self.engine = create_engine(url, pool_pre_ping=True, **options)
+        self.engine = create_engine(
+            url, hide_parameters=True, pool_pre_ping=True, **options
+        )
         if self.sqlite:
 
             @event.listens_for(self.engine, "connect")
@@ -75,3 +86,19 @@ class Store:
             yield desk
             if db.is_modified(desk):
                 desk.revision += 1
+
+
+class Hub(Base):
+    __tablename__ = "signal_hub"
+    owner: Mapped[str] = mapped_column(String(64), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class Record(Base):
+    __tablename__ = "signal_record"
+    __table_args__ = (UniqueConstraint("owner", "key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(ForeignKey("signal_hub.owner"), index=True)
+    key: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(64), index=True)
+    data: Mapped[dict] = mapped_column(JSON)

@@ -577,6 +577,7 @@ def _signal(
     entry: EntryConfig,
     closed: bool,
     auto: bool,
+    route=None,
 ) -> None:
     if symbol in account.signaled:
         return
@@ -607,6 +608,15 @@ def _signal(
         f"{symbol} breakout at ₹{decision['entry']:,.2f}",
         symbol,
     )
+    if route:
+        item = route(signal, tick, setup, auto, decision["limit"])
+        if item:
+            signal.update(
+                status="Filled" if item["filled"] else "Rejected",
+                reason=item["reason"],
+                order_id=item["id"],
+            )
+        return
     if auto:
         item = order(
             account,
@@ -666,6 +676,7 @@ def process(
     entry: EntryConfig,
     *,
     allowed: set[str] | None = None,
+    route=None,
 ) -> None:
     """Consume one aligned, completed 5m interval (or daily demo seed bar).
 
@@ -712,6 +723,7 @@ def process(
                 entry,
                 index == 3,
                 account.auto and (allowed is None or symbol in allowed),
+                route,
             )
         for position in account.positions:
             if tick := ticks.get(position["symbol"]):

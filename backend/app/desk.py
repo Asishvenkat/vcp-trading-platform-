@@ -45,6 +45,7 @@ def bars_count():
 
 
 class Workspace(BaseModel):
+    _route: object = None
     account: engine.Account
     config: Strategy = Field(default_factory=Strategy)
     watchlist: list[str] = Field(
@@ -136,6 +137,7 @@ class Workspace(BaseModel):
                 setups,
                 self.config.risk,
                 self.config.entry,
+                route=self._route,
             )
             self.cursor = i + 1
             if self.cursor % 3 == 0:

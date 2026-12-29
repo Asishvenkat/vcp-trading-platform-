@@ -52,6 +52,7 @@ def deliver(settings, notifications):
                 body = json.load(response)
                 if not isinstance(body, dict) or not body.get("ok"):
                     raise ValueError("Delivery failed")
+        return True
     except (OSError, HTTPException, ValueError):
         logger.warning("Telegram unavailable. Alerts remain available in the desk.")
 
@@ -62,7 +63,10 @@ def change(store, settings):
     with store.edit() as desk:
         state = Workspace.model_validate(desk.body)
         previous = state.sequence
-        yield state
+        from .intelligence import replay
+
+        with replay(desk, state, settings):
+            yield state
         desk.body = state.model_dump(mode="json")
         if settings.telegram_token:
             outgoing = [

@@ -36,3 +36,7 @@ An independent review found an advance-entry trigger reading a high from before 
 [Desktop](docs/dashboard.png) · [Mobile](docs/mobile.png) · [Scanner](docs/scanner.png) · [Analysis](docs/analysis.png)
 
 See [README](README.md) for repeatable local commands and [limitations](REMAINING_WORK.md) for the assumptions. The optional FYERS socket SDK was installed separately and constructed offline. Remote FYERS login, live quotes, real Telegram delivery and production deployment were not attempted. The full Docker image build was not verified. The standard build encountered proxy certificate and disk limits. The database and Redis checks used isolated containers and the host application.
+
+## Signal branch update
+
+[Signal verification](SIGNAL_REPORT.md#verification-on-this-branch) supersedes the earlier image-build status. The branch passed 141 backend, 10 client and seven end-to-end tests, PostgreSQL migration checks and a disposable Docker image smoke test.

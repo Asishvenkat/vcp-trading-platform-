@@ -32,6 +32,7 @@ from .market import demo, intraday
 
 API = "https://api-t1.fyers.in/api/v3"
 HISTORY = "https://api-t1.fyers.in/data/history"
+QUOTES = "https://api-t1.fyers.in/data/quotes"
 Provider = Literal["mock", "paper", "fyers"]
 Resolution = Literal["D", "5"]
 TickHandler = Callable[[dict], None]
@@ -170,7 +171,7 @@ def _request(
     body: dict | None = None,
 ) -> dict:
     """Use a fixed endpoint allowlist. A single-use authorization code is never retried."""
-    if url not in (API + "/profile", API + "/validate-authcode", HISTORY):
+    if url not in (API + "/profile", API + "/validate-authcode", HISTORY, QUOTES):
         raise BrokerError("Unsupported broker operation")
     headers = {"version": "3"}
     if token:

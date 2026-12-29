@@ -57,3 +57,28 @@ The Vite server proxies HTTP and WebSocket API traffic. Browse `/docs` on the Fa
 ```
 
 Playwright uses installed Chromium or its own browser. If required, run `npx playwright install chromium` from frontend. The browser suite launches an isolated database and service on port 3184. Use an environment without external credentials for tests.
+
+## Signal intelligence and paper execution
+
+Run the normal demo or follow [deployment](DEPLOYMENT.md). On an existing installation back up the database and run `cd backend && .venv/bin/python -m alembic upgrade head` with the installation's database settings. Restart the single web worker. Keep `ENABLE_SCHEDULER=true` for continuous ingestion, outgoing alerts and simulated exits.
+
+1. Start with **Live Signals**. Submit `BUY INFY @ 1500-1510 SL 1470 TGT 1560/1600 SWING` as a format example. Without fresh FYERS data it will fail validation. Missing levels require review. Select the symbol to inspect checks and add a Trading Journal note. Reset the synthetic replay and step through a breakout to try the VCP route offline.
+2. Review **Signal Rules**. Demonstration defaults include a 15-minute age limit, 80% confidence, 2% entry distance, 1× reward/risk and duplicate filtering per source, stock, direction, range and IST day. Use uppercase NSE symbols, comma-separated categories and 24-hour IST times. Capital, exposure and loss limits are percentages. Unavailable fundamentals fail enabled cap checks. The legacy VCP route starts with its existing paper automation and strategy levels. Manual research inherits global Alert only. Every newly selected Telegram source starts in Alert only.
+3. Use **Execution Settings** to choose Alert only, automatic paper trading, disabled, or a manual approval preview. The preview cannot place orders. Live automatic execution is unavailable. **Risk management → Halt entries** stops new simulated buys. See FYERS paper positions under Live Signals and Trading Journal and synthetic positions under Paper trading.
+4. Compare sources under **Source Analytics**. Compare closed simulations separately from sampled market crossings. No performance estimate guarantees future returns.
+
+### Authorized Telegram connection
+
+Use an account with permission to read and process the selected content. Obtain your own Telegram API ID and hash from my.telegram.org. In a trusted local terminal with backend requirements installed, run `cd backend && .venv/bin/python -m app.authorize_telegram`. Complete the Telegram login and any two-step verification locally. This creates new mode-0600 files under `~/.config/pivotflow` and refuses to overwrite existing files. Supply the contents of `session.enc` as TELEGRAM_SESSION and `session.key` separately as SESSION_KEY through a secret manager. Move the key out of the provisioning directory after secure import. Never paste login codes, credentials or sessions into the dashboard, logs or Git.
+
+Set PASSWORD_HASH as described in DEPLOYMENT.md and enable secure cookies behind HTTPS. Restart the service. Under **Telegram Sources**, check Connected, choose Monitor on an accessible group or channel, then test a message, an edit and a deletion in a private authorized test group. Verify one original, a review-only edit, and deletion markers. Pause and resume, restart, and check that replayed messages do not generate additional orders. Reconnect refreshes the account client. For a revoked session, revoke the old device in Telegram, securely retire the local files and provision again. The reader requires Telegram MTProto network access.
+
+Outgoing alerts use a separate bot via TELEGRAM_TOKEN and TELEGRAM_CHAT_ID. Inject these through encrypted secret storage. Start the bot or grant it posting rights to the destination, preferably separate from monitored groups. Configure **Alerts**, trigger a review and verify both the actual message and Delivered status. Pending alerts can be delivered when a bot is configured later. Existing desk notifications retain their original delivery behavior.
+
+### Market data and optional AI
+
+Follow [FYERS authorization](BROKERS.md) and set FYERS_CLIENT_ID and FYERS_ACCESS_TOKEN on the server. During an NSE session confirm the read-only /data/quotes response has a matching NSE equity, last price, volume and epoch trade timestamp. Compare the dashboard snapshot with FYERS and verify history through the prior session. Try a current recommendation in Alert only, then test Paper with a small allocation. Verify a stale or revoked token produces rejection. No synthetic fallback exists.
+
+AI is off by default. Only if authorized to send message contents to OpenAI, set AI_KEY and AI_MODEL to an account key and chat-completions model. Restart and try a complex recommendation. The parser checks generated symbols and numeric tokens against the message and forces assisted results to Review. Test missing data and invented values before use. No model tools or order permissions are provided.
+
+See [implementation report](SIGNAL_REPORT.md) for verification, scope limits and deployment prerequisites.
