@@ -11,7 +11,7 @@ All values below refer to local test fixtures. No external trade or notification
 | Background task and provider checks | 28 scheduler, API and broker tests passed, including Redis fallback and redaction |
 | Market components | 10 Vitest tests passed on rerun after three timeouts under load. Assertions and timeout settings were unchanged. |
 | Client production and lint | TypeScript, Vite production build and ESLint passed |
-| Browser checks | 4 desk and 2 market Playwright tests passed in separate runs using Chromium and isolated SQLite databases before final preview and chart edits. The combined rerun was interrupted. |
+| Browser checks | All 6 Playwright journeys passed on Chromium with isolated SQLite databases across two runs. Five passed together. The order journey timed out on initial dashboard load and passed on its own rerun. |
 | SQLite | Alembic upgrade, metadata comparison, downgrade, re-upgrade, transaction rollback and persistence tested |
 | Catalog scale | 2,050 simulated symbols, 518,650 daily candles imported in 27.63 s and ranked in 14.52 s in the initial cloud run |
 | PostgreSQL and Redis | PostgreSQL 17 schema upgrade and check passed. The host API connected to PostgreSQL and Redis 7.4, replayed through close, reconciled and tested duplicate catalog uploads and a scan. ARQ processed a scheduled job. A PostgreSQL dump restored into a clean database with the ledger and catalog intact and zero copied sessions. |

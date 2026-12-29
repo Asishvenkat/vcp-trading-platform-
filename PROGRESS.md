@@ -22,6 +22,6 @@
 
 ## Final verification and source handoff
 - Final backend run passed 126 tests with 93% statement coverage. Order previews matched submission without changing the ledger.
-- The client build passed. All 10 component tests passed on rerun after the busy host caused timeouts. The six earlier browser journeys passed in separate runs. The combined rerun was interrupted.
+- The client build passed. All 10 component tests passed on rerun after the busy host caused timeouts. The order rejection appears in the dialog and the ledger. Scoped the browser assertion to the dialog. Five journeys passed together and the order journey passed on an isolated rerun after a startup timeout.
 - Verified an ARQ maintenance job, SQLite backup integrity and PostgreSQL restore. Docker image verification remains incomplete.
 - Added the repeatable screenshot capture script. Credentials, temporary databases, dependencies and generated build directories remain excluded from Git.

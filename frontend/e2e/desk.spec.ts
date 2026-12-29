@@ -15,7 +15,7 @@ test('order, reject duplicate, exit, annotate, reconcile and sign back in', asyn
   await expect(page.locator('tbody tr').first()).toContainText('4 / 4')
   await button(page, 'New order').click()
   await button(page, 'Place paper buy').click()
-  await expect(page.getByText('Already holding this stock')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('Already holding this stock', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.goto('/#positions')
   await page.locator('tr').filter({ hasText: 'INFY' }).getByText('Exit').click()
