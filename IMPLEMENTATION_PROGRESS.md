@@ -1,0 +1,14 @@
+# PivotFlow implementation checklist
+
+Base feature/telegram-signals at 0eaa9f9. Preserve the single-operator trust boundary and paper-only execution. Each phase has a separate commit. See git log for hashes and FINAL_IMPLEMENTATION_REPORT.md for acceptance gaps.
+
+1. Audit complete. Existing FastAPI/React desk, scanner, engine, Telegram hub and catalog have regression tests. Catalog has validated uploads, adjustments, calendar and missing-bar diagnostics. FYERS already has rate-limited REST and reconnecting optional SDK. Research and replay depend on demo data. Missing durable experiments, configurable costs, strategy DSL, archives, exports and operational controls. Hub JSON grows without bounds. Proposal currently selectable. Provider secrets and production deployment require external verification.
+2. Connect market catalog and history.
+3. Extend simulation costs, risk and pending orders.
+4. Persist causal historical research and replay.
+5. Build multi-timeframe strategies and screens.
+6. Isolate historical Telegram imports and unify signals.
+7. Extend watchlists and attribution.
+8. Add notifications, reporting and dashboard controls.
+9. Check security, performance, Docker and operations.
+10. Document architecture and run full regression.
