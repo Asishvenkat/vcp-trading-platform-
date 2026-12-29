@@ -157,13 +157,15 @@ function Readout({ bar }: { bar: Candle }) {
 export function PriceChart(props: ChartProps) {
   const [range, setRange] = useState<Range>('6M')
   const [hidden, setHidden] = useState(new Set<Indicator>())
-  const [hovered, setHovered] = useState<Candle>()
+  const [hovered, setHovered] = useState<string>()
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<ReturnType<typeof mountChart> | null>(null)
   const { history, intraday, contractions, pivot, entry, stop, target } = props
-  const latest = (range === '5m' ? intraday : candlesForDisplay(history, intraday)).at(-1)
+  const visibleBars = range === '5m' ? intraday : candlesForDisplay(history, intraday)
+  const latest = visibleBars.at(-1)
+  const selected = hovered ? visibleBars.find(bar => bar.time === hovered) : undefined
   useEffect(() => {
-    const instance = mountChart(host.current!, setHovered)
+    const instance = mountChart(host.current!, bar => setHovered(bar?.time))
     plot.current = instance
     return () => { instance.destroy(); plot.current = null }
   }, [])
@@ -183,7 +185,7 @@ export function PriceChart(props: ChartProps) {
       <button className="btn icon" aria-label="Reset zoom" title="Reset zoom"
         onClick={() => plot.current?.reset()}><RotateCcw size={14}/></button>
     </div>
-    {latest && <Readout bar={hovered ?? latest}/>}
+    {latest && <Readout bar={selected ?? latest}/>}
     <div className="mk-plot">
       <div ref={host} className="mk-chart-host" />
       {!latest && <p className="mk-blank">No candles yet. Advance the replay to see intraday prices.</p>}
@@ -199,7 +201,7 @@ export function PriceChart(props: ChartProps) {
           <i data-indicator={item}/>{item}
         </button>
       )}
-      <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a>
+      <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Lightweight Charts™ © 2026 TradingView, Inc.</a>
     </div>
   </section>
 }

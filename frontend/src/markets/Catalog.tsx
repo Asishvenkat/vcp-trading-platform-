@@ -101,7 +101,7 @@ function UploadForm({ onImported }: { onImported: () => void }) {
   </form>
 }
 
-function Adjust({ item }: { item: Instrument }) {
+function Adjust({ item, onAdjusted }: { item: Instrument; onAdjusted: () => void }) {
   const client = useQueryClient()
   const [date, setDate] = useState('')
   const [price, setPrice] = useState('1')
@@ -110,7 +110,10 @@ function Adjust({ item }: { item: Instrument }) {
     mutationFn: () => post('/catalog/adjust', {
       symbol: item.symbol, ex_date: date, price_factor: Number(price), volume_factor: Number(volume),
     }),
-    onSuccess: () => client.invalidateQueries({ queryKey: inventoryKey }),
+    onSuccess: () => {
+      onAdjusted()
+      return client.invalidateQueries({ queryKey: inventoryKey })
+    },
   })
   function load(d: string) {
     save.reset()
@@ -147,7 +150,7 @@ function Adjust({ item }: { item: Instrument }) {
   </details>
 }
 
-function Inspect({ item, close }: { item: Instrument; close: () => void }) {
+function Inspect({ item, close, onAdjusted }: { item: Instrument; close: () => void; onAdjusted: () => void }) {
   const [interval, setResolution] = useState<Interval>(item.intervals['1d'] || !item.intervals['5m'] ? '1d' : '5m')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
@@ -191,7 +194,7 @@ function Inspect({ item, close }: { item: Instrument; close: () => void }) {
         <p>{q.missing.join(', ')}</p>
       </details>}
     </div>}
-    <Adjust item={item}/>
+    <Adjust item={item} onAdjusted={onAdjusted}/>
     <div className="mk-flex">
       <h3>Recent candles <small>{start ? 'Last 20 in range' : 'Last 20 available'}</small></h3>
       <div className="mk-fill"/>
@@ -228,7 +231,7 @@ function List({ items, rules }: { items: Instrument[]; rules?: Rules }) {
   const source = rules ? scan.data ?? [] : items
   const filtered = source.filter(r => (r.symbol + ' ' + (records.get(r.symbol)?.name ?? '')).toLowerCase().includes(search.trim().toLowerCase()))
   const visible = filtered.slice(index * pageSize, (index + 1) * pageSize)
-  if (selected) return <Inspect item={selected} close={() => setSymbol('')}/>
+  if (selected) return <Inspect item={selected} onAdjusted={scan.reset} close={() => setSymbol('')}/>
   if (!items.length) return <p>Start by importing an NSE universe CSV.</p>
   return <>
     {rules && <>

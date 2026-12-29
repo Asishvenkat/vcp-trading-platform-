@@ -55,7 +55,11 @@ export function AnalysisPage({ data, symbol, navigate, trade, watch }: MarketsPr
     </div>
   </div>
 
-  const { history, intraday } = query.data
+  const { history } = query.data
+  // A reset or a quote racing the snapshot can leave a newer tape cached.
+  // Never plot bars beyond the clock visible to the operator.
+  const intraday = query.data.intraday.length > data.cursor
+    ? query.data.intraday.slice(0, data.cursor) : query.data.intraday
   const stock = data.stocks.find(s => s.symbol === symbol) ?? query.data.stock
   const position = data.positions.find(p => p.symbol === symbol)
   const { pivot, contractions } = stock
